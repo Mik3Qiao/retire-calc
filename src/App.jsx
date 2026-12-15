@@ -13,7 +13,8 @@ import {
 } from 'recharts'
 import { earliestRetirement, requiredSavings, rrspRoomInYear, simulateLife, tfsaLimitInYear } from './calc.js'
 import { PROVINCES, RRSP_LIMIT, START_YEAR, TAX_YEAR, TFSA_LIMIT, taxInYear } from './tax.js'
-import { compact, parseAmount } from './format.js'
+import NumberInput from './NumberInput.jsx'
+import Nav from './Nav.jsx'
 import './App.css'
 
 const money = (n) =>
@@ -34,29 +35,6 @@ const ACCOUNTS = [
   { key: 'rrsp', label: 'RRSP', color: 'var(--accent)' },
   { key: 'nonreg', label: '普通账户', color: 'var(--have)' },
 ]
-
-function NumberInput({ value, onChange, money }) {
-  const [text, setText] = useState(null) // null = 没在编辑，显示格式化后的值
-  const shown = text ?? (money ? compact(value) : String(value))
-  return (
-    <input
-      type="text"
-      inputMode="decimal"
-      value={shown}
-      onFocus={(e) => {
-        setText(String(value))
-        requestAnimationFrame(() => e.target.select())
-      }}
-      onChange={(e) => {
-        setText(e.target.value)
-        const n = parseAmount(e.target.value)
-        if (n !== null) onChange(n)
-      }}
-      onBlur={() => setText(null)}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-    />
-  )
-}
 
 function Slider({ label, value, onChange, min, max, step, format, unit, hint, money = false }) {
   const p = ((value - min) / (max - min)) * 100
@@ -271,6 +249,7 @@ export default function App() {
 
   return (
     <div className="page">
+      <Nav active="retire" />
       <header className="hero">
         <div className="eyebrow">Retirement Calculator · Canada</div>
         <h1>When can I retire?</h1>

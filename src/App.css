@@ -498,3 +498,30 @@ tr.mark td {
   font-size: 13px;
   line-height: 1.7;
 }
+
+/* 顶部页面切换 */
+.topnav {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 24px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.topnav a {
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+.topnav a:hover {
+  color: var(--text);
+}
+.topnav a.on {
+  background: var(--accent);
+  color: #fff;
+}
