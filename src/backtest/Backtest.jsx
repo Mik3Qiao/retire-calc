@@ -31,8 +31,9 @@ const TODAY = localIso(new Date())
 const guessCurrency = (sym) => (/\.(TO|V|NE|CN)$/i.test(sym) ? 'CAD' : 'USD')
 
 function makeFmt(currency) {
-  const full = new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 })
-  const cents = new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  // narrowSymbol：加元也显示成 "$"，不是 "CA$"；货币另外写在旁边
+  const full = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 })
+  const cents = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const short = (n) => {
     const a = Math.abs(n)
     const s = n < 0 ? '-' : ''

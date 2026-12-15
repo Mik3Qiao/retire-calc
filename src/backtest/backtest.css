@@ -447,9 +447,17 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
 .stats.four {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+/* 数字大小跟着卡片宽度走（cqi = 卡片宽度的 1%），卡片再窄也放得下 */
+.stats.four .stat {
+  container-type: inline-size;
+  min-width: 0;
+}
 .stats.four .stat-big {
-  font-size: clamp(1.3rem, 1.9vw, 1.9rem);
+  font-size: clamp(1rem, 13cqi, 1.9rem);
   white-space: nowrap;
+}
+.stats.four .stat-note {
+  font-size: clamp(11px, 7cqi, 13px);
 }
 @media (max-width: 1400px) {
   .stats.four {
@@ -536,8 +544,13 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.compare-card {
+  container-type: inline-size;
+  min-width: 0;
+}
 .compare-big {
-  font-size: 1.5rem;
+  font-size: clamp(1rem, 12cqi, 1.5rem);
+  white-space: nowrap;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   margin-bottom: 8px;
