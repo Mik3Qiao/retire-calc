@@ -23,6 +23,7 @@ const money = (n) =>
 
 const short = (n) => {
   const a = Math.abs(n)
+  if (a >= 1e9) return `$${parseFloat((n / 1e9).toFixed(a >= 1e10 ? 0 : 1)).toLocaleString('en-US')}B`
   if (a >= 1e6) return `$${(n / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`
   if (a >= 1e4) return `$${Math.round(n / 1e3)}K`
   if (a >= 1e3) return `$${parseFloat((n / 1e3).toFixed(1))}K`
@@ -382,7 +383,10 @@ export default function App() {
           <h2 className="sub">假设</h2>
           <Slider label="活到" help={tips.lifeExpectancy} value={lifeExpectancy} onChange={setLifeExpectancy} min={60} max={110} step={1} format={(v) => `${v}`} unit="岁" />
           <Slider label="通胀率" help={tips.inflation} value={inflation} onChange={setInflation} min={0} max={8} step={0.1} format={(v) => `${v}%`} unit="%/年" />
-          <Slider label="投资年回报率" help={tips.annualReturn} value={annualReturn} onChange={setAnnualReturn} min={0} max={15} step={0.1} format={(v) => `${v}%`} unit="%/年" />
+          <Slider label="投资年回报率" help={tips.annualReturn} value={annualReturn} onChange={setAnnualReturn} min={0} max={40} step={0.1} format={(v) => `${v}%`} unit="%/年" />
+          {annualReturn > 15 && (
+            <p className="hint warn">每年 {annualReturn}% 连续几十年非常少见，算出来的退休年龄会偏乐观。</p>
+          )}
           {!simple && (
             <Slider label="工资年涨幅" help={tips.salaryGrowth} value={salaryGrowth} onChange={setSalaryGrowth} min={0} max={8} step={0.1} format={(v) => `${v}%`} unit="%/年" />
           )}
