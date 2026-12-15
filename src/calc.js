@@ -49,7 +49,8 @@ export function simulateLife(p) {
     const curAge = age + y
     const infl = Math.pow(1 + inflation, y)
     const working = curAge < retireAge
-    const row = { age: curAge, y, working, ...snapshot(), spendMonthly: 0 }
+    // infl：当年的钱 ÷ infl = 今天的钱（提示框里换算用）
+    const row = { age: curAge, y, working, infl, ...snapshot(), spendMonthly: 0 }
     const flow = { tfsa: 0, rrsp: 0, nonreg: 0 } // 当年每个账户的进出（正 = 存入）
 
     if (working && p.mode === 'simple') {

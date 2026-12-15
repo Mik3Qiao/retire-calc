@@ -87,6 +87,7 @@ function ChartTooltip({ active, payload }) {
       <div className="tip-row tip-total">
         合计 <b>{money(r.raw.total)}</b>
       </div>
+      {r.raw.infl > 1.001 && <div className="tip-row muted">≈ 今天的 {money(r.raw.total / r.raw.infl)}</div>}
       {r.working && r.raw.rrspC !== undefined && (
         <div className="tip-row muted">
           存入 RRSP {short(r.raw.rrspC)} · TFSA {short(r.raw.tfsaC)} · 普通 {short(r.raw.toNonreg)}
@@ -95,6 +96,7 @@ function ChartTooltip({ active, payload }) {
       {!r.working && r.raw.spendMonthly > 0 && (
         <div className="tip-row muted">
           每月花 {money(r.raw.spendMonthly)}
+          {r.raw.infl > 1.001 && `（≈ 今天的 ${money(r.raw.spendMonthly / r.raw.infl)}）`}
           {r.raw.rrspTax > 0 && ` · RRSP 交税 ${short(r.raw.rrspTax)}`}
         </div>
       )}
@@ -276,6 +278,9 @@ export default function App() {
     annualReturn: `三个账户每年平均涨多少（扣掉费用后）。股票为主的长期平均大约 6–8%，这里每年都按同一个数算，没有大跌大涨。`,
     salaryGrowth: `每年加薪多少。和通胀一样（2%）表示实际购买力不变。`,
     lifeExpectancy: `钱要撑到几岁。活得比这个久，钱就不够，所以宁可填大一点。`,
+    province: simple
+      ? `退休后从 RRSP 取钱算收入，要按省份交税，所以要多取一些才够花。RRSP 是 0 的话，省份没有影响。`
+      : `用来算工资的省税，和退休后从 RRSP 取钱要交的税。`,
     rrspContrib: simple
       ? `每年存进 RRSP 多少（今天的钱，随通胀涨）。不超过当年上限（${START_YEAR} 年 ${money(RRSP_LIMIT)}）。简单模式不算工资，所以不算 RRSP 省的税；退休后取出来仍然要交税。`
       : `每年存进 RRSP 多少（今天的钱，随通胀涨）。最多存上一年工资的 18%，${START_YEAR} 年不超过 ${money(RRSP_LIMIT)}。存的钱从应税收入里减掉，所以能省税。`,
@@ -312,7 +317,10 @@ export default function App() {
             <Slider label="税前年薪" help={tips.salary} value={salary} onChange={setSalary} min={0} max={400000} step={1000} format={short} money unit="$/年" />
           )}
           <label className="select">
-            <span>省份</span>
+            <span>
+              省份
+              <Help text={tips.province} />
+            </span>
             <select value={province} onChange={(e) => setProvince(e.target.value)}>
               {Object.entries(PROVINCES).map(([k, v]) => (
                 <option key={k} value={k}>
