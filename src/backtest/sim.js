@@ -54,8 +54,53 @@ export function xirr(flows) {
 }
 
 const ms = (date) => Date.parse(`${date}T00:00:00Z`)
+const iso = (t) => new Date(t).toISOString().slice(0, 10)
 
-export function backtest(data, { startDate, initial, monthly, drip }) {
+export const FREQUENCIES = [
+  { key: 'none', label: '不加钱' },
+  { key: 'weekly', label: '每周' },
+  { key: 'biweekly', label: '每两周' },
+  { key: 'semimonthly', label: '每月两次（1 号、15 号）' },
+  { key: 'monthly', label: '每月' },
+  { key: 'annually', label: '每年' },
+]
+
+// 按月加：同一个日子；那个月没有这一天（比如 31 号）就用月底
+function addMonths(date, n) {
+  const [y, m, d] = date.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 1 + n, 1))
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  first.setUTCDate(Math.min(d, lastDay))
+  return iso(first.getTime())
+}
+
+// 开始那天之后，每次加钱的日子（日历日；遇到休市就顺延到下一个交易日）
+export function contributionDates(startDate, endDate, frequency) {
+  const out = []
+  if (frequency === 'none') return out
+  const push = (d) => d > startDate && d <= endDate && out.push(d)
+  if (frequency === 'weekly' || frequency === 'biweekly') {
+    const step = (frequency === 'weekly' ? 7 : 14) * DAY
+    for (let t = ms(startDate) + step; iso(t) <= endDate; t += step) push(iso(t))
+  } else if (frequency === 'semimonthly') {
+    for (let k = 0; ; k++) {
+      const month = addMonths(`${startDate.slice(0, 7)}-01`, k).slice(0, 7)
+      if (`${month}-01` > endDate) break
+      push(`${month}-01`)
+      push(`${month}-15`)
+    }
+  } else {
+    const n = frequency === 'annually' ? 12 : 1
+    for (let k = 1; ; k++) {
+      const d = addMonths(startDate, k * n)
+      if (d > endDate) break
+      push(d)
+    }
+  }
+  return out
+}
+
+export function backtest(data, { startDate, initial, contribution = 0, frequency = 'none', drip }) {
   const { days, dividends } = data
   const start = days.findIndex((d) => d.date >= startDate)
   if (start < 0) throw new Error('这个日期之后没有交易数据')
@@ -68,7 +113,9 @@ export function backtest(data, { startDate, initial, monthly, drip }) {
   if (divIdx < 0) divIdx = dividends.length
   const flows = []
   const series = []
-  let lastMonth = days[start].date.slice(0, 7)
+  const schedule = contributionDates(days[start].date, days[days.length - 1].date, contribution > 0 ? frequency : 'none')
+  let next = 0
+  let contributions = 0
 
   const buy = (amount, i) => {
     if (amount <= 0) return
@@ -80,12 +127,14 @@ export function backtest(data, { startDate, initial, monthly, drip }) {
   buy(initial, start)
   for (let i = start; i < days.length; i++) {
     const { date, close } = days[i]
-    // 每月第一个交易日加钱（开始那个月不算）
-    const month = date.slice(0, 7)
-    if (i > start && month !== lastMonth) {
-      buy(monthly, i)
-      lastMonth = month
+    // 到了（或过了）加钱的日子就在当天收盘买；休市顺延，多个日子挤在一起就一起买
+    let due = 0
+    while (next < schedule.length && schedule[next] <= date) {
+      due += contribution
+      next++
+      contributions++
     }
+    if (i > start && due > 0) buy(due, i)
     // 除息日（或之后第一个交易日）拿股息
     while (divIdx < dividends.length && dividends[divIdx].date <= date) {
       const got = shares * dividends[divIdx].amount
@@ -109,6 +158,7 @@ export function backtest(data, { startDate, initial, monthly, drip }) {
     years,
     finalValue,
     invested,
+    contributions,
     profit: finalValue - invested,
     totalReturn: invested > 0 ? finalValue / invested - 1 : 0,
     irr,
@@ -119,6 +169,30 @@ export function backtest(data, { startDate, initial, monthly, drip }) {
     priceCagr: years > 0 ? Math.pow(1 + priceChange, 1 / years) - 1 : 0,
     series,
   }
+}
+
+// 比较几只股票：按日期合在一张表里。各交易所休市日不同，缺的那天沿用上一天的值。
+export function mergeSeries(runs) {
+  const dates = [...new Set(runs.flatMap((r) => r.result.series.map((p) => p.date)))].sort()
+  const idx = runs.map(() => 0)
+  const lastVal = runs.map(() => null)
+  let invested = null
+  return dates.map((date) => {
+    const row = { date }
+    runs.forEach((r, k) => {
+      const s = r.result.series
+      while (idx[k] < s.length && s[idx[k]].date <= date) {
+        lastVal[k] = s[idx[k]]
+        idx[k]++
+      }
+      if (lastVal[k]) {
+        row[r.key] = lastVal[k].value
+        if (k === 0) invested = lastVal[k].invested
+      }
+    })
+    row.invested = invested
+    return row
+  })
 }
 
 // 图上的点太多会卡，最多留 maxPoints 个（总是保留最后一个）
