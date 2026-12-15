@@ -41,8 +41,21 @@
   align-items: start;
 }
 @media (max-width: 860px) {
+  /* minmax(0, 1fr)：一栏时不让里面最宽的东西把页面撑出屏幕 */
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inputs {
+    position: static;
+  }
+}
+/* 手机：边距小一点 */
+@media (max-width: 520px) {
+  .page {
+    padding: 20px 12px 60px;
+  }
+  .panel {
+    padding: 16px;
   }
 }
 .content {

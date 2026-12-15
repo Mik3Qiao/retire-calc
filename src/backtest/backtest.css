@@ -3,8 +3,9 @@
   grid-template-columns: 400px 1fr;
 }
 @media (max-width: 960px) {
+  /* minmax(0, 1fr)：一栏时不让里面最宽的东西把页面撑出屏幕 */
   .bt-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .bt-layout .inputs {
     position: static;
@@ -184,8 +185,20 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
 }
 .suggest {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+@media (max-width: 380px) {
+  .suggest {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.suggest-btn {
+  min-width: 0;
+}
+.chart {
+  min-width: 0;
+  overflow: hidden;
 }
 .suggest-btn {
   display: flex;
@@ -308,14 +321,15 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   font-weight: 400;
   line-height: 1.5;
   text-align: left;
-  opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s;
   z-index: 20;
+  /* 没显示时用 display:none，透明的提示框也会把手机页面撑宽 */
+  display: none;
+  max-width: 70vw;
 }
 .help:hover::after,
 .help:focus::after {
-  opacity: 1;
+  display: block;
 }
 
 /* 可选项 */
