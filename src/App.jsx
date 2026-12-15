@@ -13,6 +13,7 @@ import {
 } from 'recharts'
 import { earliestRetirement, requiredSavings, rrspRoomInYear, simulateLife, tfsaLimitInYear } from './calc.js'
 import { PROVINCES, RRSP_LIMIT, START_YEAR, TAX_YEAR, TFSA_LIMIT, taxInYear } from './tax.js'
+import { compact, parseAmount } from './format.js'
 import './App.css'
 
 const money = (n) =>
@@ -34,19 +35,37 @@ const ACCOUNTS = [
   { key: 'nonreg', label: '普通账户', color: 'var(--have)' },
 ]
 
-function Slider({ label, value, onChange, min, max, step, format, unit, hint }) {
+function NumberInput({ value, onChange, money }) {
+  const [text, setText] = useState(null) // null = 没在编辑，显示格式化后的值
+  const shown = text ?? (money ? compact(value) : String(value))
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={shown}
+      onFocus={(e) => {
+        setText(String(value))
+        requestAnimationFrame(() => e.target.select())
+      }}
+      onChange={(e) => {
+        setText(e.target.value)
+        const n = parseAmount(e.target.value)
+        if (n !== null) onChange(n)
+      }}
+      onBlur={() => setText(null)}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  )
+}
+
+function Slider({ label, value, onChange, min, max, step, format, unit, hint, money = false }) {
   const p = ((value - min) / (max - min)) * 100
   return (
     <div className="slider">
       <div className="slider-head">
         <span>{label}</span>
         <div className="slider-value">
-          <input
-            type="number"
-            value={value}
-            step={step}
-            onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))}
-          />
+          <NumberInput value={value} onChange={onChange} money={money} />
           <em>{unit}</em>
         </div>
       </div>
@@ -262,7 +281,7 @@ export default function App() {
         <aside className="panel inputs">
           <h2>你的情况</h2>
           <Slider label="现在年龄" value={age} onChange={setAge} min={18} max={80} step={1} format={(v) => `${v}`} unit="岁" />
-          <Slider label="税前年薪" value={salary} onChange={setSalary} min={0} max={400000} step={1000} format={short} unit="$/年" />
+          <Slider label="税前年薪" value={salary} onChange={setSalary} min={0} max={400000} step={1000} format={short} money unit="$/年" />
           <label className="select">
             <span>省份</span>
             <select value={province} onChange={(e) => setProvince(e.target.value)}>
@@ -273,14 +292,14 @@ export default function App() {
               ))}
             </select>
           </label>
-          <Slider label="退休前每月花" value={spendWorking} onChange={setSpendWorking} min={0} max={20000} step={100} format={short} unit="$/月" />
-          <Slider label="退休后每月花" value={spendRetired} onChange={setSpendRetired} min={500} max={20000} step={100} format={short} unit="$/月" />
+          <Slider label="退休前每月花" value={spendWorking} onChange={setSpendWorking} min={0} max={20000} step={100} format={short} money unit="$/月" />
+          <Slider label="退休后每月花" value={spendRetired} onChange={setSpendRetired} min={500} max={20000} step={100} format={short} money unit="$/月" />
           <p className="muted hint">都按今天的钱填，以后会随通胀自动上涨。</p>
 
           <h2 className="sub">现在的钱</h2>
-          <Slider label="TFSA" value={tfsa} onChange={setTfsa} min={0} max={1000000} step={5000} format={short} unit="$" />
-          <Slider label="RRSP" value={rrsp} onChange={setRrsp} min={0} max={2000000} step={5000} format={short} unit="$" />
-          <Slider label="普通账户" value={nonreg} onChange={setNonreg} min={0} max={3000000} step={10000} format={short} unit="$" />
+          <Slider label="TFSA" value={tfsa} onChange={setTfsa} min={0} max={1000000} step={5000} format={short} money unit="$" />
+          <Slider label="RRSP" value={rrsp} onChange={setRrsp} min={0} max={2000000} step={5000} format={short} money unit="$" />
+          <Slider label="普通账户" value={nonreg} onChange={setNonreg} min={0} max={3000000} step={10000} format={short} money unit="$" />
 
           <h2 className="sub">每年存入</h2>
           <Slider
@@ -290,7 +309,7 @@ export default function App() {
             min={0}
             max={RRSP_LIMIT}
             step={500}
-            format={short}
+            format={short} money
             unit="$/年"
             hint={`你的上限 ${short(rrspRoom)}`}
           />
@@ -301,7 +320,7 @@ export default function App() {
             min={0}
             max={TFSA_LIMIT}
             step={500}
-            format={short}
+            format={short} money
             unit="$/年"
             hint={`${START_YEAR} 上限 ${short(TFSA_LIMIT)}`}
           />
