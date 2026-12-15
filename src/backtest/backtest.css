@@ -603,3 +603,9 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   font-size: 13px;
   color: var(--muted);
 }
+
+.fact-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}

@@ -146,6 +146,14 @@ export function backtest(data, { startDate, initial, contribution = 0, frequency
     series.push({ date, value: shares * close + cash, invested, price: close })
   }
 
+  // 一股的总回报（股息全部再投资），和 Yahoo 的 adjclose 算法一样
+  let units = 1
+  for (const d of dividends) {
+    if (d.date <= days[start].date) continue
+    const day = days.find((x) => x.date >= d.date)
+    if (day) units += (units * d.amount) / day.close
+  }
+
   const last = series[series.length - 1]
   const finalValue = last.value
   const irr = xirr([...flows, { t: ms(last.date), amount: finalValue }])
@@ -166,6 +174,8 @@ export function backtest(data, { startDate, initial, contribution = 0, frequency
     cash,
     divTotal,
     priceChange,
+    startPrice: days[start].close,
+    unitTotalReturn: (units * last.price) / days[start].close - 1,
     priceCagr: years > 0 ? Math.pow(1 + priceChange, 1 / years) - 1 : 0,
     series,
   }

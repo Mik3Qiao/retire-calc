@@ -19,12 +19,14 @@ const QUICK_DATES = [1, 3, 5, 10]
 const MAX_COMPARE = 3
 const LINE_COLORS = ['var(--accent)', 'var(--have)', 'var(--good)']
 
+// 用本地日期，不用 UTC：温哥华晚上 5 点以后 UTC 已经是第二天，"5 年前"会差一天
+const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const yearsAgo = (n) => {
   const d = new Date()
   d.setFullYear(d.getFullYear() - n)
-  return d.toISOString().slice(0, 10)
+  return localIso(d)
 }
-const TODAY = new Date().toISOString().slice(0, 10)
+const TODAY = localIso(new Date())
 // 加元交易所的代码后缀；搜索结果没有货币，先按后缀猜，取到数据后以数据为准
 const guessCurrency = (sym) => (/\.(TO|V|NE|CN)$/i.test(sym) ? 'CAD' : 'USD')
 
@@ -407,9 +409,20 @@ function Results({ runs, params }) {
             <span className="muted small">今天股价 {fmt.price(r.series.at(-1).price)}</span>
           </div>
           <div className="panel fact">
-            <span className="muted">股价本身</span>
-            <b className={r.priceChange >= 0 ? 'good-t' : 'bad-t'}>{pct(r.priceChange)}</b>
-            <span className="muted small">每年 {pct(r.priceCagr)}，不算股息</span>
+            <span className="muted">
+              一股涨了多少 <Help text="只看一股从开始那天收盘到今天收盘涨了多少，和 Yahoo 图上的百分比一样。不算你中途加的钱。" />
+            </span>
+            <b className={r.priceChange >= 0 ? 'good-t' : 'bad-t'}>
+              {pct(r.priceChange)} <span className="fact-sub">股价</span>
+            </b>
+            {r.divTotal > 0 && (
+              <b className={r.unitTotalReturn >= 0 ? 'good-t' : 'bad-t'}>
+                {pct(r.unitTotalReturn)} <span className="fact-sub">加上股息</span>
+              </b>
+            )}
+            <span className="muted small">
+              {fmt.price(r.startPrice)} → {fmt.price(r.series.at(-1).price)}
+            </span>
           </div>
         </section>
       )}
