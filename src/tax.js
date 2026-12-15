@@ -4,6 +4,12 @@
 
 export const TAX_YEAR = 2026
 
+// 计划从明年开始算。2027 年上限来自 CRA：TFSA $7,500，RRSP $35,390（上一年工资的 18%，不超过这个数）。
+export const START_YEAR = 2027
+export const TFSA_LIMIT = 7500
+export const RRSP_LIMIT = 35390
+export const RRSP_RATE = 0.18
+
 const FEDERAL = {
   brackets: [
     [58523, 0.14],
@@ -71,14 +77,16 @@ function ontarioExtras(basicTax, taxable) {
   return surtax + health
 }
 
-// 按 2026 年的规则算一年的工资税
-export function incomeTax(gross, prov) {
+// 按 2026 年的规则算一年的税。
+// deduction：从应税收入里减掉的钱（RRSP 供款）。
+// employment=false：不是工资（比如退休后从 RRSP 取钱），没有 CPP/EI，也没有工作抵免。
+export function incomeTax(gross, prov, { deduction = 0, employment = true } = {}) {
   const p = PROVINCES[prov]
   if (!p || gross <= 0) {
-    return { gross: Math.max(0, gross), federal: 0, provincial: 0, pension: 0, ei: 0, net: Math.max(0, gross), avgRate: 0 }
+    return { gross: Math.max(0, gross), taxable: 0, federal: 0, provincial: 0, pension: 0, ei: 0, net: Math.max(0, gross), avgRate: 0 }
   }
-  const pr = payroll(gross, prov)
-  const taxable = Math.max(0, gross - pr.enhanced - pr.pension2)
+  const pr = employment ? payroll(gross, prov) : { pension: 0, pension2: 0, enhanced: 0, ei: 0, qpip: 0 }
+  const taxable = Math.max(0, gross - pr.enhanced - pr.pension2 - deduction)
   const creditBase = pr.pension - pr.enhanced + pr.ei + pr.qpip
 
   // 联邦
@@ -86,7 +94,7 @@ export function incomeTax(gross, prov) {
   const lo = f.brackets[2][0]
   const hi = f.brackets[3][0]
   const bpa = taxable <= lo ? f.bpaMax : taxable >= hi ? f.bpaMin : f.bpaMax - ((taxable - lo) / (hi - lo)) * (f.bpaMax - f.bpaMin)
-  const fedCredits = 0.14 * (bpa + creditBase + Math.min(f.employmentAmount, gross))
+  const fedCredits = 0.14 * (bpa + creditBase + (employment ? Math.min(f.employmentAmount, gross) : 0))
   let federal = Math.max(0, bracketTax(taxable, f.brackets) - fedCredits)
   if (prov === 'QC') federal *= 1 - 0.165 // 魁北克联邦减免
 
@@ -99,11 +107,27 @@ export function incomeTax(gross, prov) {
   const pension = pr.pension + pr.pension2
   const ei = pr.ei + pr.qpip
   const net = gross - federal - provincial - pension - ei
-  return { gross, federal, provincial, pension, ei, net, avgRate: (gross - net) / gross }
+  return { gross, taxable, federal, provincial, pension, ei, net, avgRate: (gross - net) / gross }
 }
 
-// 未来某年的税：假设税档和工资同时随通胀增长，所以先折回 2026 年的钱再算
-export function netIncomeInYear(gross, prov, inflationFactor) {
-  const r = incomeTax(gross / inflationFactor, prov)
-  return r.net * inflationFactor
+// 未来某年的税：假设税档随通胀上调，所以先折回 2026 年的钱算，再换回当年的钱。
+export function taxInYear(gross, prov, inflationFactor, { deduction = 0, employment = true } = {}) {
+  const r = incomeTax(gross / inflationFactor, prov, { deduction: deduction / inflationFactor, employment })
+  const k = inflationFactor
+  return { ...r, gross, taxable: r.taxable * k, federal: r.federal * k, provincial: r.provincial * k, pension: r.pension * k, ei: r.ei * k, net: r.net * k }
+}
+
+// 退休后想从 RRSP 拿到 wantNet 税后的钱，要取出多少（税前）。用二分法反推。
+export function rrspGrossForNet(wantNet, prov, inflationFactor) {
+  if (wantNet <= 0) return 0
+  const net = (g) => taxInYear(g, prov, inflationFactor, { employment: false }).net
+  let lo = wantNet
+  let hi = wantNet * 2.5
+  while (net(hi) < wantNet) hi *= 2
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2
+    if (net(mid) < wantNet) lo = mid
+    else hi = mid
+  }
+  return hi
 }

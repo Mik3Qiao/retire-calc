@@ -1,19 +1,17 @@
-import { netIncomeInYear } from './tax.js'
+import { RRSP_LIMIT, RRSP_RATE, TFSA_LIMIT, rrspGrossForNet, taxInYear } from './tax.js'
 
-// 按月计算：每月月初取钱，取款额随通胀每月增长，余额按月复利。
-function monthlyRates(inflation, annualReturn) {
-  return {
-    im: Math.pow(1 + inflation, 1 / 12) - 1,
-    rm: Math.pow(1 + annualReturn, 1 / 12) - 1,
-  }
+// 第 0 年 = START_YEAR（2027）。所有"今天的钱"按通胀每年上调一次。
+// 三个账户：TFSA（免税）、RRSP（供款抵税，取出交税）、普通账户（按不交税简化）。
+
+function monthlyRate(annualReturn) {
+  return Math.pow(1 + annualReturn, 1 / 12) - 1
 }
 
-// 从现在起退休，到 lifeExpectancy 正好用完，需要多少本金。
-// 每月月初取钱；每月花费在一年内不变，每年按通胀上调一次（和 simulateLife 一致）。
-// PV = M * a * Σ_{y=0}^{Y-1} g^y，a 是一年 12 个月期初年金系数，g = (1+通胀)/(1+回报)
+// 从现在退休，钱全在免税账户里，到 lifeExpectancy 正好用完要多少。
+// 每月月初取钱；每月花费一年内不变，每年按通胀上调一次。
 export function requiredSavings({ monthlySpend, age, lifeExpectancy, inflation, annualReturn }) {
   const years = Math.max(0, Math.round(lifeExpectancy - age))
-  const { rm } = monthlyRates(inflation, annualReturn)
+  const rm = monthlyRate(annualReturn)
   let a = 0
   for (let m = 0; m < 12; m++) a += Math.pow(1 + rm, -m)
   const g = (1 + inflation) / (1 + annualReturn)
@@ -21,50 +19,109 @@ export function requiredSavings({ monthlySpend, age, lifeExpectancy, inflation, 
   return { total: monthlySpend * a * yearly, months: years * 12 }
 }
 
-// 整个人生的逐月模拟：retireAge 之前工作存钱，之后只取钱。
-// 花费分两段（都是今天的钱）：spendWorking 退休前每月，spendRetired 退休后每月。
-// 返回逐年数据（每年年初的余额等）。
+// 当年的 TFSA 上限：从 $7,500 起随通胀涨，取整到 $500（CRA 的做法）
+export function tfsaLimitInYear(y, inflation) {
+  return Math.round((TFSA_LIMIT * Math.pow(1 + inflation, y)) / 500) * 500
+}
+
+// 当年能放进 RRSP 的上限：上一年工资的 18%，不超过当年的上限
+export function rrspRoomInYear(prevGross, y, inflation) {
+  return Math.min(RRSP_RATE * prevGross, RRSP_LIMIT * Math.pow(1 + inflation, y))
+}
+
+// 逐年规划、逐月复利的一生模拟。
 export function simulateLife(p) {
-  const { age, lifeExpectancy, savings, salary, salaryGrowth, province, spendWorking, spendRetired, inflation, annualReturn, retireAge } = p
-  const { rm } = monthlyRates(inflation, annualReturn)
+  const {
+    age, lifeExpectancy, salary, salaryGrowth, province,
+    spendWorking, spendRetired, inflation, annualReturn, retireAge,
+    rrspContrib, tfsaContrib,
+  } = p
+  const rm = monthlyRate(annualReturn)
   const years = Math.max(0, Math.round(lifeExpectancy - age))
+  const bal = { tfsa: p.tfsa, rrsp: p.rrsp, nonreg: p.nonreg }
   const rows = []
-  let balance = savings
   let runOutAge = null
+  let prevGross = salary
+
+  const snapshot = () => ({ tfsa: Math.max(0, bal.tfsa), rrsp: Math.max(0, bal.rrsp), nonreg: bal.nonreg })
 
   for (let y = 0; y < years; y++) {
     const curAge = age + y
     const infl = Math.pow(1 + inflation, y)
     const working = curAge < retireAge
-    const gross = working ? salary * Math.pow(1 + salaryGrowth, y) : 0
-    const net = working ? netIncomeInYear(gross, province, infl) : 0
-    const spendMonthly = (working ? spendWorking : spendRetired) * infl // 当年每月花费（按年上调）
-    // 如果这一年开始退休，需要多少本金（按退休后的花费算）
-    const required = requiredSavings({ monthlySpend: spendRetired * infl, age: curAge, lifeExpectancy, inflation, annualReturn }).total
-    const row = { age: curAge, balance: Math.max(0, balance), required, working, gross, net, spendMonthly, saved: 0 }
+    const row = { age: curAge, y, working, ...snapshot(), spendMonthly: 0 }
+    const flow = { tfsa: 0, rrsp: 0, nonreg: 0 } // 当年每个账户的进出（正 = 存入）
 
-    for (let m = 0; m < 12; m++) {
-      const flow = net / 12 - spendMonthly
-      balance += flow
-      row.saved += flow
-      // 工作期间余额可以暂时为负（相当于欠钱），只在退休后判断钱是否用完
-      if (!working && balance < -1e-6 && runOutAge === null) runOutAge = curAge + m / 12
-      balance = balance > 0 ? balance * (1 + rm) : balance
+    if (working) {
+      const gross = salary * Math.pow(1 + salaryGrowth, y)
+      const spend = spendWorking * 12 * infl
+      let rrspC = Math.min(rrspContrib * infl, rrspRoomInYear(prevGross, y, inflation))
+      let tax = taxInYear(gross, province, infl, { deduction: rrspC })
+      let free = tax.net - spend
+      if (free < rrspC) {
+        // 钱不够存这么多 RRSP，就少存一点
+        rrspC = Math.max(0, free)
+        tax = taxInYear(gross, province, infl, { deduction: rrspC })
+        free = tax.net - spend
+      }
+      const tfsaC = Math.min(tfsaContrib * infl, tfsaLimitInYear(y, inflation), Math.max(0, free - rrspC))
+      const noRrsp = taxInYear(gross, province, infl)
+      flow.rrsp = rrspC
+      flow.tfsa = tfsaC
+      flow.nonreg = free - rrspC - tfsaC
+      Object.assign(row, {
+        gross, net: tax.net, spendMonthly: spend / 12, rrspC, tfsaC, toNonreg: flow.nonreg,
+        taxSaved: tax.net - noRrsp.net, rrspCapped: rrspC < rrspContrib * infl - 1, tfsaCapped: tfsaC < tfsaContrib * infl - 1,
+      })
+      prevGross = gross
+    } else {
+      // 退休：先用普通账户，再取 RRSP（要交税），最后用 TFSA
+      const need = spendRetired * 12 * infl
+      const fromNonreg = Math.min(need, Math.max(0, bal.nonreg))
+      let rem = need - fromNonreg
+      const rrspGross = rrspGrossCapped(rem, bal.rrsp, province, infl)
+      const rrspNet = rrspGross > 0 ? taxInYear(rrspGross, province, infl, { employment: false }).net : 0
+      rem = Math.max(0, rem - rrspNet)
+      const fromTfsa = Math.min(rem, Math.max(0, bal.tfsa))
+      const short = rem - fromTfsa
+      if (short > 1 && runOutAge === null) runOutAge = curAge + (1 - short / need)
+      flow.nonreg = -fromNonreg
+      flow.rrsp = -rrspGross
+      flow.tfsa = -fromTfsa
+      Object.assign(row, {
+        spendMonthly: need / 12, fromNonreg, rrspGross, rrspTax: rrspGross - rrspNet, fromTfsa, short,
+      })
     }
+
+    // 一年分 12 个月：月初存入/取出，然后复利
+    for (let m = 0; m < 12; m++) {
+      for (const k of ['tfsa', 'rrsp', 'nonreg']) {
+        bal[k] += flow[k] / 12
+        if (k !== 'nonreg') bal[k] = Math.max(0, bal[k])
+        if (bal[k] > 0) bal[k] *= 1 + rm
+      }
+    }
+    row.total = row.tfsa + row.rrsp + row.nonreg
     rows.push(row)
   }
-  rows.push({ age: age + years, balance: Math.max(0, balance), required: 0, working: false, gross: 0, net: 0, spendMonthly: 0, saved: 0 })
-  return { rows, endBalance: balance, runOutAge }
+  const end = { age: age + years, y: years, working: false, ...snapshot(), spendMonthly: 0 }
+  end.total = end.tfsa + end.rrsp + end.nonreg
+  rows.push(end)
+  return { rows, runOutAge }
 }
 
-// 找最早可以退休的年龄：从那一年起不再工作，钱也能撑到 lifeExpectancy。
+function rrspGrossCapped(wantNet, rrspBalance, province, infl) {
+  if (wantNet <= 0 || rrspBalance <= 0) return 0
+  return Math.min(rrspBalance, rrspGrossForNet(wantNet, province, infl))
+}
+
+// 最早可以退休的年龄：从那一年起不再工作，钱也能撑到 lifeExpectancy。
 export function earliestRetirement(p) {
   const last = Math.round(p.lifeExpectancy) - 1
   for (let r = Math.round(p.age); r <= last; r++) {
     const sim = simulateLife({ ...p, retireAge: r })
     if (sim.runOutAge === null) {
-      const row = sim.rows.find((x) => x.age === r)
-      return { age: r, balanceAtRetire: row.balance, sim }
+      return { age: r, row: sim.rows.find((x) => x.age === r), sim }
     }
   }
   return null

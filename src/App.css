@@ -460,3 +460,41 @@ tr.mark td {
   margin: -8px 0 4px;
   font-size: 12px;
 }
+
+/* RRSP / TFSA */
+.slider-hint {
+  color: var(--accent);
+  font-weight: 600;
+}
+.hint.warn {
+  color: var(--bad);
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.split > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.split b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.tip-total {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+  margin-top: 4px;
+  font-weight: 600;
+}
+.disclaimer ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
