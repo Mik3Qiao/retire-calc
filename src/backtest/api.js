@@ -3,7 +3,7 @@ import { parseYahooChart } from './sim.js'
 // 行情从哪里取：
 // - 本地 npm run dev：走 vite.config.js 里的 /yq 转发
 // - 网站上：走 Cloudflare Worker（worker/ 目录），部署后把地址填在这里，或用 VITE_QUOTES_URL 覆盖
-const WORKER_URL = 'https://retire-calc-quotes.REPLACE_ME.workers.dev'
+const WORKER_URL = 'https://retire-calc-quotes.qiaoh-cs.workers.dev'
 export const QUOTES_URL = import.meta.env.VITE_QUOTES_URL || (import.meta.env.DEV ? '/yq' : WORKER_URL)
 
 export class RateLimited extends Error {
