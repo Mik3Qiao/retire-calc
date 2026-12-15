@@ -49,6 +49,8 @@ export function simulateLife(p) {
     const curAge = age + y
     const infl = Math.pow(1 + inflation, y)
     const working = curAge < retireAge
+    // 算"还差多少"时用：在某一年年初往普通账户里多放一笔钱
+    if (p.extraAt && p.extraAt.age === curAge) bal.nonreg += p.extraAt.amount
     // infl：当年的钱 ÷ infl = 今天的钱（提示框里换算用）
     const row = { age: curAge, y, working, infl, ...snapshot(), spendMonthly: 0 }
     const flow = { tfsa: 0, rrsp: 0, nonreg: 0 } // 当年每个账户的进出（正 = 存入）
@@ -126,6 +128,34 @@ export function simulateLife(p) {
 function rrspGrossCapped(wantNet, rrspBalance, province, infl) {
   if (wantNet <= 0 || rrspBalance <= 0) return 0
   return Math.min(rrspBalance, rrspGrossForNet(wantNet, province, infl))
+}
+
+// 找出让 ok(x) 成立的最小 x（x 越大越容易成立），精确到 $1
+function smallestAmount(ok) {
+  if (ok(0)) return 0
+  let hi = 100000
+  while (!ok(hi)) {
+    hi *= 2
+    if (hi > 1e12) return null
+  }
+  let lo = 0
+  while (hi - lo > 1) {
+    const mid = (lo + hi) / 2
+    if (ok(mid)) hi = mid
+    else lo = mid
+  }
+  return Math.ceil(hi)
+}
+
+// 想在 retireAge 退休但钱不够时，差多少：
+// now：今天一次性多存多少；atRetire：到退休那年年初还要多准备多少（当年的钱）
+export function shortfall(p, retireAge) {
+  const enough = (q) => simulateLife({ ...q, retireAge }).runOutAge === null
+  if (enough(p)) return null
+  return {
+    now: smallestAmount((x) => enough({ ...p, nonreg: p.nonreg + x })),
+    atRetire: smallestAmount((x) => enough({ ...p, extraAt: { age: retireAge, amount: x } })),
+  }
 }
 
 // 最早可以退休的年龄：从那一年起不再工作，钱也能撑到 lifeExpectancy。

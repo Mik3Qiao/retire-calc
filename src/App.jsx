@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { earliestRetirement, requiredSavings, rrspRoomInYear, simulateLife, tfsaLimitInYear } from './calc.js'
+import { earliestRetirement, requiredSavings, rrspRoomInYear, shortfall, simulateLife, tfsaLimitInYear } from './calc.js'
 import { PROVINCES, RRSP_LIMIT, START_YEAR, TAX_YEAR, TFSA_LIMIT, taxInYear } from './tax.js'
 import NumberInput from './NumberInput.jsx'
 import Nav from './Nav.jsx'
@@ -253,7 +253,9 @@ export default function App() {
       nonreg: Math.max(0, r.nonreg),
       raw: r,
     }))
-    return { savings, needNow, earliest, retireAge, sim, atRetire, chart }
+    // 钱不够时，算出想在这个年龄退休还差多少
+    const gap = sim.runOutAge !== null ? shortfall(base, retireAge) : null
+    return { savings, needNow, earliest, retireAge, sim, atRetire, chart, gap }
   }, [valid, base, planAge, lifeExpectancy, age, spendRetired])
 
   const yearOf = (a) => START_YEAR + (a - age)
@@ -339,6 +341,10 @@ export default function App() {
           <Slider label="TFSA" value={tfsa} onChange={setTfsa} min={0} max={1000000} step={5000} format={short} money unit="$" />
           <Slider label="RRSP" value={rrsp} onChange={setRrsp} min={0} max={2000000} step={5000} format={short} money unit="$" />
           <Slider label="普通账户" value={nonreg} onChange={setNonreg} min={0} max={3000000} step={10000} format={short} money unit="$" />
+          <div className="total-row">
+            <span>现在总资产</span>
+            <b>{money(tfsa + rrsp + nonreg)}</b>
+          </div>
 
           <h2 className="sub">每年存入</h2>
           <Slider
@@ -478,6 +484,33 @@ export default function App() {
                   </div>
                 </div>
                 <AccountSplit row={result.atRetire} />
+                {result.gap && (
+                  <div className="gap-box">
+                    <div className="gap-title">
+                      想在 <b>{result.retireAge} 岁</b>退休，还差：
+                      <Help
+                        text={`两种补法，选一种就够：\n· 今天一次性多存这么多，之后照常存，就能撑到 ${lifeExpectancy} 岁。\n· 或者到 ${result.retireAge} 岁那年，账户里要比现在的计划多这么多。\n越早补越少，因为钱有时间涨。`}
+                      />
+                    </div>
+                    <div className="gap-grid">
+                      <div>
+                        <span className="muted">现在一次性多存</span>
+                        <b className="bad-t">{result.gap.now == null ? '—' : money(result.gap.now)}</b>
+                        <span className="muted small">
+                          总资产要从 {short(result.savings)} 变成 {result.gap.now == null ? '—' : short(result.savings + result.gap.now)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="muted">或者到 {result.retireAge} 岁时还差</span>
+                        <b className="bad-t">{result.gap.atRetire == null ? '—' : money(result.gap.atRetire)}</b>
+                        <span className="muted small">
+                          {result.gap.atRetire != null && `≈ 今天的 ${money(todayDollars(result.gap.atRetire, result.retireAge))} · `}
+                          那时一共要有 {result.gap.atRetire == null ? '—' : short(result.atRetire.total + result.gap.atRetire)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </section>
 
               <section className="panel">

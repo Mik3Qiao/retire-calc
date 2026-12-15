@@ -631,3 +631,49 @@ tr.mark td {
     transition: none;
   }
 }
+
+/* 现在总资产 */
+.total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: -4px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  font-size: 14px;
+}
+.total-row b {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 想提前退休还差多少 */
+.gap-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--border));
+  background: color-mix(in srgb, var(--bad) 8%, var(--panel));
+}
+.gap-title {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.gap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 20px;
+}
+.gap-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gap-grid b {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.gap-grid .small {
+  font-size: 12px;
+}
