@@ -1,34 +1,51 @@
 import { parseYahooChart } from './sim.js'
 
-// Cloudflare Worker 的地址（worker/ 目录）。部署后填在这里，或用 VITE_QUOTES_URL 覆盖。
-export const QUOTES_URL = import.meta.env.VITE_QUOTES_URL || 'https://retire-calc-quotes.REPLACE_ME.workers.dev'
+// 行情从哪里取：
+// - 本地 npm run dev：走 vite.config.js 里的 /yq 转发
+// - 网站上：走 Cloudflare Worker（worker/ 目录），部署后把地址填在这里，或用 VITE_QUOTES_URL 覆盖
+const WORKER_URL = 'https://retire-calc-quotes.REPLACE_ME.workers.dev'
+export const QUOTES_URL = import.meta.env.VITE_QUOTES_URL || (import.meta.env.DEV ? '/yq' : WORKER_URL)
 
-const memo = new Map() // 同一次打开页面里查过的就不再查
+export class RateLimited extends Error {
+  constructor() {
+    super('Yahoo 暂时限制了查询次数，过几分钟再试')
+  }
+}
+
+// 同一次打开页面里查过的就不再查，少打扰 Yahoo
+const charts = new Map()
+const searches = new Map()
 
 export async function fetchHistory(symbol, fromDate) {
   const from = Math.floor(Date.parse(`${fromDate}T00:00:00Z`) / 1000) - 10 * 86400
   const key = `${symbol}|${from}`
-  if (!memo.has(key)) {
+  if (!charts.has(key)) {
     const p = fetch(`${QUOTES_URL}/chart?symbol=${encodeURIComponent(symbol)}&from=${from}`)
       .then(async (res) => {
+        if (res.status === 429) throw new RateLimited()
         const body = await res.json().catch(() => null)
         if (!res.ok) throw new Error(res.status === 404 ? '找不到这个代码' : '暂时取不到数据，请稍后再试')
         return parseYahooChart(body)
       })
       .catch((e) => {
-        memo.delete(key)
+        charts.delete(key)
         throw e
       })
-    memo.set(key, p)
+    charts.set(key, p)
   }
-  return memo.get(key)
+  return charts.get(key)
 }
 
 export async function searchSymbols(q) {
+  const key = q.toLowerCase()
+  if (searches.has(key)) return searches.get(key)
   const res = await fetch(`${QUOTES_URL}/search?q=${encodeURIComponent(q)}`)
-  if (!res.ok) return []
+  if (res.status === 429) throw new RateLimited()
+  if (!res.ok) throw new Error('搜索暂时不能用')
   const body = await res.json()
-  return (body.quotes || [])
+  const items = (body.quotes || [])
     .filter((x) => x.symbol && ['EQUITY', 'ETF', 'MUTUALFUND', 'INDEX', 'CRYPTOCURRENCY'].includes(x.quoteType))
     .map((x) => ({ symbol: x.symbol, name: x.longname || x.shortname || x.symbol, exchange: x.exchDisp || x.exchange, type: x.typeDisp || x.quoteType }))
+  searches.set(key, items)
+  return items
 }

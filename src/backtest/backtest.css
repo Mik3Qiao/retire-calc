@@ -583,3 +583,19 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
     transition: none;
   }
 }
+
+/* 搜索框用 type=search：去掉浏览器自带的样式和清除按钮（右边已经有放大镜） */
+.picker-input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.picker-input::-webkit-search-cancel-button,
+.picker-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+.picker-status {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}

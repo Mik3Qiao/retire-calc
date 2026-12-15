@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Area, ComposedChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import NumberInput from '../NumberInput.jsx'
 import Nav from '../Nav.jsx'
@@ -74,7 +74,11 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
   const [hi, setHi] = useState(0)
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState(null)
   const timer = useRef(null)
+  const latest = useRef('') // 只用最后一次输入的结果，慢回来的旧结果丢掉
+  const listId = useId()
 
   useEffect(() => setQ(value), [value])
 
@@ -82,15 +86,27 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
     setQ(text)
     setOpen(true)
     clearTimeout(timer.current)
-    if (!text.trim()) return setItems([])
+    const query = text.trim()
+    latest.current = query
+    if (!query) {
+      setSearching(false)
+      return setItems([])
+    }
+    setSearching(true)
     timer.current = setTimeout(async () => {
+      let found = []
+      let err = null
       try {
-        setItems(await searchSymbols(text.trim()))
-        setHi(0)
-      } catch {
-        setItems([])
+        found = await searchSymbols(query)
+      } catch (e) {
+        err = e.message === 'Failed to fetch' ? '连不上行情服务' : e.message
       }
-    }, 250)
+      if (latest.current !== query) return
+      setItems(found)
+      setSearchError(err)
+      setHi(0)
+      setSearching(false)
+    }, 200)
   }
 
   const pick = (sym) => {
@@ -105,15 +121,36 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
       <div className="field-box">
         <input
           className="picker-input"
+          // 搜索框，不是登录框：别让浏览器和密码管理器弹"自动填充"
+          type="search"
+          name="ticker-search"
+          autoComplete="off"
+          autoCorrect="off"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-form-type="other"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open && items.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={open && items[hi] ? `${listId}-${hi}` : undefined}
           value={q}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
-          onFocus={(e) => e.target.select()}
+          onFocus={(e) => {
+            e.target.select()
+            if (items.length) setOpen(true)
+          }}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') setHi((h) => Math.min(items.length - 1, h + 1))
-            else if (e.key === 'ArrowUp') setHi((h) => Math.max(0, h - 1))
-            else if (e.key === 'Enter') pick(open && items[hi] ? items[hi].symbol : q)
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setOpen(true)
+              setHi((h) => Math.min(items.length - 1, h + 1))
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setHi((h) => Math.max(0, h - 1))
+            } else if (e.key === 'Enter') pick(open && items[hi] ? items[hi].symbol : q)
             else if (e.key === 'Escape') setOpen(false)
           }}
           spellCheck={false}
@@ -124,11 +161,21 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
           <SearchIcon />
         </span>
       </div>
-      {open && items.length > 0 && (
-        <ul className="picker-list" role="listbox">
+      {open && q.trim() && (searching || items.length === 0) && (
+        <div className="picker-list picker-status">
+          {searching
+            ? '搜索中…'
+            : searchError
+              ? `${searchError}。也可以按回车直接用 "${q.trim().toUpperCase()}"`
+              : `没找到 "${q.trim()}"，按回车直接用这个代码`}
+        </div>
+      )}
+      {open && !searching && items.length > 0 && (
+        <ul className="picker-list" role="listbox" id={listId}>
           {items.map((x, i) => (
             <li
               key={x.symbol}
+              id={`${listId}-${i}`}
               role="option"
               aria-selected={i === hi}
               className={i === hi ? 'hi' : ''}
