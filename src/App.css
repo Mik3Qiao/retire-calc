@@ -677,3 +677,38 @@ tr.mark td {
 .gap-grid .small {
   font-size: 12px;
 }
+
+/* 顶部：页面切换 + 中英文切换 */
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.topbar .topnav {
+  margin-bottom: 0;
+}
+.lang-btn {
+  display: inline-flex;
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  font: inherit;
+}
+.lang-btn span {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.lang-btn span.on {
+  background: var(--accent);
+  color: #fff;
+}

@@ -3,6 +3,7 @@ import { Area, ComposedChart, CartesianGrid, Line, ResponsiveContainer, Tooltip,
 import NumberInput from '../NumberInput.jsx'
 import Nav from '../Nav.jsx'
 import Help from '../Help.jsx'
+import { errText, useLang } from '../i18n.jsx'
 import { fetchHistory, searchSymbols } from './api.js'
 import { FREQUENCIES, backtest, downsample, mergeSeries } from './sim.js'
 import '../App.css'
@@ -12,7 +13,7 @@ const SUGGESTED = [
   { symbol: 'QQQ', label: 'Nasdaq 100' },
   { symbol: 'SPY', label: 'S&P 500' },
   { symbol: 'AAPL', label: 'Apple' },
-  { symbol: 'VFV.TO', label: 'S&P 500 加元' },
+  { symbol: 'VFV.TO', label: 'S&P 500 加元', en: 'S&P 500 CAD' },
   { symbol: 'MSFT', label: 'Microsoft' },
   { symbol: 'GOOGL', label: 'Google' },
 ]
@@ -68,7 +69,8 @@ function CalendarIcon() {
 }
 
 // 搜索框：选中一个（点列表或按回车）就交给 onPick，然后清空，方便接着加下一只
-function SymbolPicker({ onPick, disabled, placeholder = '输入代码或名字，再从列表里选' }) {
+function SymbolPicker({ onPick, disabled, placeholder }) {
+  const { t } = useLang()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
@@ -96,7 +98,7 @@ function SymbolPicker({ onPick, disabled, placeholder = '输入代码或名字�
       try {
         found = await searchSymbols(query)
       } catch (e) {
-        err = e.message === 'Failed to fetch' ? '连不上行情服务' : e.message
+        err = e
       }
       if (latest.current !== query) return
       setItems(found)
@@ -156,7 +158,7 @@ function SymbolPicker({ onPick, disabled, placeholder = '输入代码或名字�
           }}
           spellCheck={false}
           autoCapitalize="characters"
-          aria-label="股票代码"
+          aria-label={t('股票代码', 'Stock symbol')}
         />
         <span className="field-icon">
           <SearchIcon />
@@ -165,10 +167,10 @@ function SymbolPicker({ onPick, disabled, placeholder = '输入代码或名字�
       {open && q.trim() && (searching || items.length === 0) && (
         <div className="picker-list picker-status">
           {searching
-            ? '搜索中…'
+            ? t('搜索中…', 'Searching…')
             : searchError
-              ? `${searchError}。也可以按回车直接用 "${q.trim().toUpperCase()}"`
-              : `没找到 "${q.trim()}"，按回车直接用这个代码`}
+              ? t(`${errText(searchError, t)}。也可以按回车直接用 "${q.trim().toUpperCase()}"`, `${errText(searchError, t)}. You can still press Enter to use "${q.trim().toUpperCase()}"`)
+              : t(`没找到 "${q.trim()}"，按回车直接用这个代码`, `No match for "${q.trim()}". Press Enter to use it as a symbol`)}
         </div>
       )}
       {open && !searching && items.length > 0 && (
@@ -210,6 +212,7 @@ function Step({ n, title, children, optional }) {
 }
 
 function ChartTooltip({ active, payload, runs, fmt }) {
+  const { t } = useLang()
   if (!active || !payload?.length) return null
   const row = payload[0].payload
   return (
@@ -218,7 +221,7 @@ function ChartTooltip({ active, payload, runs, fmt }) {
       {runs.map((r, i) =>
         row[r.key] == null ? null : (
           <div className="tip-row" key={r.key}>
-            <i className="dot" style={{ background: LINE_COLORS[i] }} /> {runs.length > 1 ? r.label : '市值'}
+            <i className="dot" style={{ background: LINE_COLORS[i] }} /> {runs.length > 1 ? r.label : t('市值', 'Value')}
             <b>
               {fmt.money(row[r.key])}
               {row.invested > 0 && (
@@ -229,11 +232,11 @@ function ChartTooltip({ active, payload, runs, fmt }) {
         ),
       )}
       <div className="tip-row">
-        <i className="dot" style={{ background: 'var(--muted)' }} /> 投入 <b>{fmt.money(row.invested ?? 0)}</b>
+        <i className="dot" style={{ background: 'var(--muted)' }} /> {t('投入', 'Invested')} <b>{fmt.money(row.invested ?? 0)}</b>
       </div>
       {runs.length === 1 && row[runs[0].key] != null && (
         <div className={`tip-row ${row[runs[0].key] >= row.invested ? 'good-t' : 'bad-t'}`}>
-          {row[runs[0].key] >= row.invested ? '赚' : '亏'} <b>{fmt.money(Math.abs(row[runs[0].key] - row.invested))}</b>
+          {row[runs[0].key] >= row.invested ? t('赚', 'Gain') : t('亏', 'Loss')} <b>{fmt.money(Math.abs(row[runs[0].key] - row.invested))}</b>
         </div>
       )}
     </div>
@@ -241,6 +244,7 @@ function ChartTooltip({ active, payload, runs, fmt }) {
 }
 
 function Results({ runs, params }) {
+  const { t } = useLang()
   const main = runs[0]
   const r = main.result
   const fmt = makeFmt(main.data.currency)
@@ -262,9 +266,11 @@ function Results({ runs, params }) {
       .map((p) => p.date)
   }, [chart, r.years])
   const lateStarts = runs.filter((x) => Date.parse(x.result.startDate) - Date.parse(params.startDate) > 10 * 86400000)
-  const freqLabel = FREQUENCIES.find((f) => f.key === params.frequency)?.label
+  const freq = FREQUENCIES.find((f) => f.key === params.frequency)
+  const freqLabel = freq ? t(freq.label, freq.en.toLowerCase()) : ''
   // "5 年" / "10 年"；不是整年就写一位小数
-  const periodLabel = Math.abs(r.years - Math.round(r.years)) < 0.05 ? `${Math.round(r.years)} 年` : `${r.years.toFixed(1)} 年`
+  const yrs = Math.abs(r.years - Math.round(r.years)) < 0.05 ? `${Math.round(r.years)}` : r.years.toFixed(1)
+  const periodLabel = t(`${yrs} 年`, `${yrs}-year`)
   const ranked = runs.map((x, i) => ({ ...x, color: LINE_COLORS[i] })).sort((a, b) => b.result.totalReturn - a.result.totalReturn)
 
   return (
@@ -272,35 +278,40 @@ function Results({ runs, params }) {
       {single ? (
         <section className="stats four">
           <div className="stat panel highlight">
-            <div className="stat-label">到今天收盘值</div>
+            <div className="stat-label">{t('到今天收盘值', "Value at today's close")}</div>
             <div className="stat-big">{fmt.money(r.finalValue)}</div>
-            <div className="stat-note">{r.endDate} 收盘 · {main.data.currency}</div>
+            <div className="stat-note">{t(`${r.endDate} 收盘`, `Close ${r.endDate}`)} · {main.data.currency}</div>
           </div>
           <div className="stat panel">
-            <div className="stat-label">总共投入</div>
+            <div className="stat-label">{t('总共投入', 'Total invested')}</div>
             <div className="stat-big">{fmt.money(r.invested)}</div>
             <div className="stat-note">
               {fmt.short(params.initial)}
-              {r.contributions > 0 && ` + ${r.contributions} 次 × ${fmt.short(params.contribution)}`}
+              {r.contributions > 0 && t(` + ${r.contributions} 次 × ${fmt.short(params.contribution)}`, ` + ${r.contributions} × ${fmt.short(params.contribution)}`)}
             </div>
           </div>
           <div className="stat panel">
-            <div className="stat-label">{r.profit >= 0 ? '赚了' : '亏了'}</div>
+            <div className="stat-label">{r.profit >= 0 ? t('赚了', 'Gain') : t('亏了', 'Loss')}</div>
             <div className={`stat-big ${r.profit >= 0 ? 'good-t' : 'bad-t'}`}>{fmt.money(Math.abs(r.profit))}</div>
-            <div className="stat-note">总回报 {pct(r.totalReturn)}</div>
+            <div className="stat-note">{t('总回报', 'Total return')} {pct(r.totalReturn)}</div>
           </div>
           <div className="stat panel">
             <div className="stat-label">
-              年化回报 <Help text="按每一笔钱放进去的时间来算（IRR）。中途加的钱只算它在里面的那段时间。" />
+              {t('年化回报', 'Annual return')}{' '}
+              <Help text={t('按每一笔钱放进去的时间来算（IRR）。中途加的钱只算它在里面的那段时间。', 'Based on when each dollar went in (IRR). Money added later only counts for the time it was invested.')} />
             </div>
             <div className={`stat-big ${r.irr >= 0 ? 'good-t' : 'bad-t'}`}>{pct(r.irr)}</div>
-            <div className="stat-note">{r.years.toFixed(1)} 年</div>
+            <div className="stat-note">{t(`${r.years.toFixed(1)} 年`, `${r.years.toFixed(1)} years`)}</div>
           </div>
         </section>
       ) : (
         <section className="panel compare">
-          <h2>比较结果</h2>
-          {mixedCurrency && <p className="hint warn">这几只股票的货币不一样，金额没有换汇，不能直接比大小。看年化回报更准。</p>}
+          <h2>{t('比较结果', 'Comparison')}</h2>
+          {mixedCurrency && (
+            <p className="hint warn">
+              {t('这几只股票的货币不一样，金额没有换汇，不能直接比大小。看年化回报更准。', "These stocks use different currencies and amounts aren't converted, so don't compare dollar values directly. Annual return is a fairer comparison.")}
+            </p>
+          )}
           <div className="compare-grid">
             {runs.map((x, i) => {
               const f = makeFmt(x.data.currency)
@@ -309,18 +320,18 @@ function Results({ runs, params }) {
                 <div key={x.key} className={`compare-card ${best ? 'best' : ''}`} style={{ '--line': LINE_COLORS[i] }}>
                   <div className="compare-top">
                     <b>{x.label}</b>
-                    {best && <span className="tag rest">最好</span>}
+                    {best && <span className="tag rest">{t('最好', 'Best')}</span>}
                   </div>
                   <div className="compare-name">{x.data.name}</div>
                   <div className="compare-big">{f.money(x.result.finalValue)}</div>
                   <dl>
-                    <dt>投入</dt>
+                    <dt>{t('投入', 'Invested')}</dt>
                     <dd>{f.money(x.result.invested)}</dd>
-                    <dt>{x.result.profit >= 0 ? '赚了' : '亏了'}</dt>
+                    <dt>{x.result.profit >= 0 ? t('赚了', 'Gain') : t('亏了', 'Loss')}</dt>
                     <dd className={x.result.profit >= 0 ? 'good-t' : 'bad-t'}>{f.money(Math.abs(x.result.profit))}</dd>
-                    <dt>年化</dt>
+                    <dt>{t('年化', 'Annual')}</dt>
                     <dd className={x.result.irr >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.irr)}</dd>
-                    <dt>股息</dt>
+                    <dt>{t('股息', 'Dividends')}</dt>
                     <dd>{f.money(x.result.divTotal)}</dd>
                   </dl>
                 </div>
@@ -335,11 +346,11 @@ function Results({ runs, params }) {
           <h2>
             {runs.map((x) => x.label).join(' vs ')} · {r.startDate} → {r.endDate}
           </h2>
-          <span className="muted">鼠标移到图上看每一天</span>
+          <span className="muted">{t('鼠标移到图上看每一天', 'Hover over the chart to see each day')}</span>
         </div>
         {/* 每只的总回报，从高到低 */}
         <div className="returns-row">
-          <span className="returns-label">{periodLabel}总回报</span>
+          <span className="returns-label">{t(`${periodLabel}总回报`, `${periodLabel} total return`)}</span>
           {ranked.map((x) => (
             <span key={x.key} className="return-pill" style={{ '--line': x.color }}>
               <i className="dot" />
@@ -350,7 +361,7 @@ function Results({ runs, params }) {
         </div>
         {lateStarts.map((x) => (
           <p key={x.key} className="hint warn">
-            {x.label} 的数据从 {x.result.startDate} 才开始，就从那天算。
+            {t(`${x.label} 的数据从 ${x.result.startDate} 才开始，就从那天算。`, `${x.label} data only starts on ${x.result.startDate}, so it starts from that day.`)}
           </p>
         ))}
         <div className="chart">
@@ -390,12 +401,12 @@ function Results({ runs, params }) {
         <div className="legend-row">
           {runs.map((x, i) => (
             <span key={x.key}>
-              <i className="dot" style={{ background: LINE_COLORS[i] }} /> {single ? '市值' : x.label}
+              <i className="dot" style={{ background: LINE_COLORS[i] }} /> {single ? t('市值', 'Value') : x.label}
               <span className={x.result.totalReturn >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.totalReturn)}</span>
             </span>
           ))}
           <span>
-            <i className="dash" /> 投入的钱
+            <i className="dash" /> {t('投入的钱', 'Money invested')}
           </span>
         </div>
       </section>
@@ -403,41 +414,46 @@ function Results({ runs, params }) {
       {single && (
         <section className="bt-facts">
           <div className="panel fact">
-            <span className="muted">收到的股息</span>
+            <span className="muted">{t('收到的股息', 'Dividends received')}</span>
             <b>{fmt.money(r.divTotal)}</b>
-            <span className="muted small">{params.drip ? '全部买回了股票' : `留着现金 ${fmt.money(r.cash)}`}</span>
+            <span className="muted small">{params.drip ? t('全部买回了股票', 'All reinvested') : t(`留着现金 ${fmt.money(r.cash)}`, `Kept as cash: ${fmt.money(r.cash)}`)}</span>
           </div>
           <div className="panel fact">
-            <span className="muted">股息再投资多赚</span>
+            <span className="muted">{t('股息再投资多赚', 'Extra from reinvesting')}</span>
             {r.divTotal > 0 ? (
               <>
                 <b className={main.drip.on - main.drip.off >= 0 ? 'good-t' : 'bad-t'}>{fmt.money(main.drip.on - main.drip.off)}</b>
                 <span className="muted small">
-                  开 {fmt.short(main.drip.on)} vs 关 {fmt.short(main.drip.off)}
+                  {t('开', 'On')} {fmt.short(main.drip.on)} vs {t('关', 'off')} {fmt.short(main.drip.off)}
                 </span>
               </>
             ) : (
               <>
                 <b>—</b>
-                <span className="muted small">这段时间没发股息</span>
+                <span className="muted small">{t('这段时间没发股息', 'No dividends in this period')}</span>
               </>
             )}
           </div>
           <div className="panel fact">
-            <span className="muted">现在持有</span>
-            <b>{r.shares.toLocaleString('en-US', { maximumFractionDigits: 2 })} 股</b>
-            <span className="muted small">今天股价 {fmt.price(r.series.at(-1).price)}</span>
+            <span className="muted">{t('现在持有', 'Shares held')}</span>
+            <b>
+              {r.shares.toLocaleString('en-US', { maximumFractionDigits: 2 })} {t('股', 'shares')}
+            </b>
+            <span className="muted small">
+              {t('今天股价', 'Price today')} {fmt.price(r.series.at(-1).price)}
+            </span>
           </div>
           <div className="panel fact">
             <span className="muted">
-              一股涨了多少 <Help text="只看一股从开始那天收盘到今天收盘涨了多少，和 Yahoo 图上的百分比一样。不算你中途加的钱。" />
+              {t('一股涨了多少', 'One share gained')}{' '}
+              <Help text={t('只看一股从开始那天收盘到今天收盘涨了多少，和 Yahoo 图上的百分比一样。不算你中途加的钱。', "How much one share rose from the start date's close to today's close, the same % Yahoo's chart shows. Money you added along the way is not included.")} />
             </span>
             <b className={r.priceChange >= 0 ? 'good-t' : 'bad-t'}>
-              {pct(r.priceChange)} <span className="fact-sub">股价</span>
+              {pct(r.priceChange)} <span className="fact-sub">{t('股价', 'price')}</span>
             </b>
             {r.divTotal > 0 && (
               <b className={r.unitTotalReturn >= 0 ? 'good-t' : 'bad-t'}>
-                {pct(r.unitTotalReturn)} <span className="fact-sub">加上股息</span>
+                {pct(r.unitTotalReturn)} <span className="fact-sub">{t('加上股息', 'with dividends')}</span>
               </b>
             )}
             <span className="muted small">
@@ -448,15 +464,18 @@ function Results({ runs, params }) {
       )}
 
       <p className="muted small summary-line">
-        {r.startDate} 投 {fmt.short(params.initial)}
-        {params.contribution > 0 && params.frequency !== 'none' && `，之后${freqLabel}加 ${fmt.short(params.contribution)}`}
-        ，股息{params.drip ? '再投资' : '不再投资'}。
+        {t(`${r.startDate} 投 ${fmt.short(params.initial)}`, `${fmt.short(params.initial)} invested on ${r.startDate}`)}
+        {params.contribution > 0 &&
+          params.frequency !== 'none' &&
+          t(`，之后${freqLabel}加 ${fmt.short(params.contribution)}`, `, then ${fmt.short(params.contribution)} ${freqLabel}`)}
+        {t(`，股息${params.drip ? '再投资' : '不再投资'}。`, `, dividends ${params.drip ? 'reinvested' : 'kept as cash'}.`)}
       </p>
     </>
   )
 }
 
 export default function Backtest() {
+  const { t } = useLang()
   const [symbols, setSymbols] = useState([]) // 已选的股票，第一只是主股票
   const [flash, setFlash] = useState(null) // { symbol, kind: 'added' | 'dup' | 'full', n }：刚加的那只闪一下
   const [initial, setInitial] = useState(10000)
@@ -478,7 +497,7 @@ export default function Backtest() {
   const main = picked[0]
   const curOf = (s) => meta[s]?.currency || guessCurrency(s)
   const currencies = [...new Set(picked.map(curOf))]
-  const currency = currencies.length > 1 ? '各自的货币' : main ? curOf(main) : 'USD'
+  const currency = currencies.length > 1 ? t('各自的货币', 'each in its own currency') : main ? curOf(main) : 'USD'
   const params = { symbols: picked, initial, startDate, drip, contribution, frequency }
   const dirty = state.status === 'done' && JSON.stringify(params) !== JSON.stringify(lastParams)
 
@@ -506,8 +525,8 @@ export default function Backtest() {
   // 提示文字 2.5 秒后消失
   useEffect(() => {
     if (!flash) return
-    const t = setTimeout(() => setFlash(null), 2500)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setFlash(null), 2500)
+    return () => clearTimeout(timer)
   }, [flash])
 
   const calculate = async () => {
@@ -519,7 +538,8 @@ export default function Backtest() {
       const runs = await Promise.all(
         [...new Set(p.symbols)].map(async (s, idx) => {
           const data = await fetchHistory(s, from).catch((e) => {
-            throw new Error(`${s}：${e.message}`)
+            e.symbol = s
+            throw e
           })
           const base = { startDate: p.startDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
           const on = backtest(data, { ...base, drip: true })
@@ -530,7 +550,7 @@ export default function Backtest() {
       setLastParams(p)
       setState({ status: 'done', runs, params: p })
     } catch (e) {
-      setState({ status: 'error', error: e.message === 'Failed to fetch' ? '连不上行情服务，请稍后再试' : e.message })
+      setState({ status: 'error', error: e })
     }
   }
 
@@ -540,31 +560,37 @@ export default function Backtest() {
       <header className="hero">
         <div className="eyebrow">Stock Calculator</div>
         <h1>What if I had invested?</h1>
-        <p>如果当初买了这只股票，到今天收盘会值多少？股息再投资又能多赚多少？</p>
+        <p>{t('如果当初买了这只股票，到今天收盘会值多少？股息再投资又能多赚多少？', "If you had bought this stock back then, what would it be worth at today's close? How much more would reinvesting dividends have made?")}</p>
       </header>
 
       <div className="layout bt-layout">
         <aside className="panel inputs bt-steps">
-          <Step n={1} title="选股票">
+          <Step n={1} title={t('选股票', 'Pick stocks')}>
             <SymbolPicker
               onPick={addSymbol}
               disabled={symbols.length >= MAX_COMPARE}
-              placeholder={symbols.length >= MAX_COMPARE ? `最多 ${MAX_COMPARE} 只，删掉一只才能再加` : symbols.length ? '再加一只来比较…' : '输入代码或名字，再从列表里选'}
+              placeholder={
+                symbols.length >= MAX_COMPARE
+                  ? t(`最多 ${MAX_COMPARE} 只，删掉一只才能再加`, `Up to ${MAX_COMPARE}. Remove one to add another`)
+                  : symbols.length
+                    ? t('再加一只来比较…', 'Add another to compare…')
+                    : t('输入代码或名字，再从列表里选', 'Type a symbol or name, then pick from the list')
+              }
             />
 
             <div className="picked-head">
               <span>
-                已选 <b>{symbols.length}</b> / {MAX_COMPARE}
-                <Help text={`选 1 只看它自己；选 2 到 ${MAX_COMPARE} 只就一起比较，用同样的钱、同样的日子。`} />
+                {t('已选', 'Picked')} <b>{symbols.length}</b> / {MAX_COMPARE}
+                <Help text={t(`选 1 只看它自己；选 2 到 ${MAX_COMPARE} 只就一起比较，用同样的钱、同样的日子。`, `Pick 1 to see it alone; pick 2 to ${MAX_COMPARE} to compare them with the same money on the same dates.`)} />
               </span>
               {symbols.length > 1 && (
                 <button className="link-btn" onClick={() => setSymbols([])}>
-                  全部清空
+                  {t('全部清空', 'Clear all')}
                 </button>
               )}
             </div>
             <div className="picked" aria-live="polite">
-              {symbols.length === 0 && <span className="picked-empty">还没选，搜一个或点下面的</span>}
+              {symbols.length === 0 && <span className="picked-empty">{t('还没选，搜一个或点下面的', 'Nothing yet. Search, or tap one below')}</span>}
               {symbols.map((s, i) => (
                 <span
                   // 闪一下时换 key，让动画每次都重新播放
@@ -576,8 +602,8 @@ export default function Backtest() {
                   <i className="dot" />
                   <b>{s}</b>
                   {meta[s]?.currency && <span className="chip-cur">{meta[s].currency}</span>}
-                  {meta[s]?.error && <span className="chip-cur">找不到</span>}
-                  <button aria-label={`删掉 ${s}`} onClick={() => removeSymbol(s)}>
+                  {meta[s]?.error && <span className="chip-cur">{t('找不到', 'not found')}</span>}
+                  <button aria-label={t(`删掉 ${s}`, `Remove ${s}`)} onClick={() => removeSymbol(s)}>
                     ×
                   </button>
                 </span>
@@ -585,33 +611,37 @@ export default function Backtest() {
             </div>
             {flash && (
               <div key={flash.n} className={`toast ${flash.kind}`} role="status">
-                {flash.kind === 'added' && `✓ 已加入 ${flash.symbol}${symbols.length > 1 ? `，现在比较 ${symbols.length} 只` : ''}`}
-                {flash.kind === 'dup' && `${flash.symbol} 已经在里面了`}
-                {flash.kind === 'full' && `最多 ${MAX_COMPARE} 只，先删掉一只`}
+                {flash.kind === 'added' &&
+                  t(
+                    `✓ 已加入 ${flash.symbol}${symbols.length > 1 ? `，现在比较 ${symbols.length} 只` : ''}`,
+                    `✓ Added ${flash.symbol}${symbols.length > 1 ? `, now comparing ${symbols.length}` : ''}`,
+                  )}
+                {flash.kind === 'dup' && t(`${flash.symbol} 已经在里面了`, `${flash.symbol} is already in the list`)}
+                {flash.kind === 'full' && t(`最多 ${MAX_COMPARE} 只，先删掉一只`, `Up to ${MAX_COMPARE}. Remove one first`)}
               </div>
             )}
 
-            <div className="or">或者点常见的（再点一下取消）</div>
+            <div className="or">{t('或者点常见的（再点一下取消）', 'Or tap a popular one (tap again to remove)')}</div>
             <div className="suggest">
               {SUGGESTED.map((s) => (
                 <button key={s.symbol} className={`suggest-btn ${symbols.includes(s.symbol) ? 'on' : ''}`} aria-pressed={symbols.includes(s.symbol)} onClick={() => toggleSuggested(s.symbol)}>
-                  <b>{s.label}</b>
+                  <b>{s.en ? t(s.label, s.en) : s.label}</b>
                   <span>{s.symbol}</span>
                 </button>
               ))}
             </div>
           </Step>
 
-          <Step n={2} title={`一开始投多少（${currency}）`}>
+          <Step n={2} title={t(`一开始投多少（${currency}）`, `Starting amount (${currency})`)}>
             <div className="field-box">
               <span className="field-prefix">$</span>
               <NumberInput className="field-input" value={initial} onChange={setInitial} money />
             </div>
           </Step>
 
-          <Step n={3} title="从哪天开始买">
+          <Step n={3} title={t('从哪天开始买', 'Start date')}>
             <div className="field-box">
-              <input type="date" className="field-input" value={startDate} max={TODAY} min="1970-01-01" onChange={(e) => e.target.value && setStartDate(e.target.value)} aria-label="开始日期" />
+              <input type="date" className="field-input" value={startDate} max={TODAY} min="1970-01-01" onChange={(e) => e.target.value && setStartDate(e.target.value)} aria-label={t('开始日期', 'Start date')} />
               <span className="field-icon">
                 <CalendarIcon />
               </span>
@@ -619,34 +649,36 @@ export default function Backtest() {
             <div className="chips quick">
               {QUICK_DATES.map((n) => (
                 <button key={n} className={`chip ${startDate === yearsAgo(n) ? 'on' : ''}`} onClick={() => setStartDate(yearsAgo(n))}>
-                  {n} 年前
+                  {t(`${n} 年前`, `${n} yr ago`)}
                 </button>
               ))}
             </div>
           </Step>
 
-          <Step optional title="可选">
+          <Step optional title={t('可选', 'Optional')}>
             <div className="opt-row">
               <span>
-                股息再投资 <Help text="开：每次发股息，就用这笔钱再买这只股票（DRIP）。关：股息留着当现金。" />
+                {t('股息再投资', 'Reinvest dividends')}{' '}
+                <Help text={t('开：每次发股息，就用这笔钱再买这只股票（DRIP）。关：股息留着当现金。', 'On: each dividend buys more of the stock (DRIP). Off: dividends are kept as cash.')} />
               </span>
-              <button className={`switch ${drip ? 'on' : ''}`} role="switch" aria-checked={drip} aria-label="股息再投资" onClick={() => setDrip((v) => !v)}>
+              <button className={`switch ${drip ? 'on' : ''}`} role="switch" aria-checked={drip} aria-label={t('股息再投资', 'Reinvest dividends')} onClick={() => setDrip((v) => !v)}>
                 <span className="knob" />
-                <span className="switch-label">{drip ? '开' : '关'}</span>
+                <span className="switch-label">{drip ? t('开', 'On') : t('关', 'Off')}</span>
               </button>
             </div>
             <div className="opt-label">
-              定期再加钱 <Help text="每到这个日子就在当天收盘再买一笔。周末和假日顺延到下一个交易日。" />
+              {t('定期再加钱', 'Regular contributions')}{' '}
+              <Help text={t('每到这个日子就在当天收盘再买一笔。周末和假日顺延到下一个交易日。', 'On each of these dates, buy more at that day\'s close. Weekends and holidays move to the next trading day.')} />
             </div>
             <div className="contrib">
               <div className="field-box">
                 <span className="field-prefix">$</span>
-                <NumberInput className="field-input" value={contribution} onChange={setContribution} money allowEmpty placeholder="金额" />
+                <NumberInput className="field-input" value={contribution} onChange={setContribution} money allowEmpty placeholder={t('金额', 'Amount')} />
               </div>
-              <select className="field-select" value={frequency} onChange={(e) => setFrequency(e.target.value)} aria-label="多久加一次">
+              <select className="field-select" value={frequency} onChange={(e) => setFrequency(e.target.value)} aria-label={t('多久加一次', 'How often')}>
                 {FREQUENCIES.map((f) => (
                   <option key={f.key} value={f.key}>
-                    {f.label}
+                    {t(f.label, f.en)}
                   </option>
                 ))}
               </select>
@@ -654,9 +686,9 @@ export default function Backtest() {
           </Step>
 
           <button className="calc-btn" disabled={!picked.length || state.status === 'loading'} onClick={calculate}>
-            {state.status === 'loading' ? '正在计算…' : dirty ? '重新计算' : '计算'}
+            {state.status === 'loading' ? t('正在计算…', 'Calculating…') : dirty ? t('重新计算', 'Recalculate') : t('计算', 'Calculate')}
           </button>
-          {!picked.length && <p className="muted small center">先选一只股票</p>}
+          {!picked.length && <p className="muted small center">{t('先选一只股票', 'Pick a stock first')}</p>}
         </aside>
 
         <main className="content">
@@ -668,27 +700,39 @@ export default function Backtest() {
                   <path d="M5 80 L 195 62" fill="none" stroke="var(--muted)" strokeWidth="2.5" strokeDasharray="6 5" />
                 </svg>
               </div>
-              <h2>选好股票，点"计算"</h2>
-              <p className="muted">结果会显示在这里：现在值多少、赚了多少、年化回报，还有一张能看每一天的图。</p>
+              <h2>{t('选好股票，点"计算"', 'Pick stocks, then tap "Calculate"')}</h2>
+              <p className="muted">
+                {t('结果会显示在这里：现在值多少、赚了多少、年化回报，还有一张能看每一天的图。', "Results show up here: what it's worth now, how much you gained, the annual return, and a chart you can check day by day.")}
+              </p>
             </div>
           )}
-          {state.status === 'error' && <div className="panel bt-error">{state.error}</div>}
-          {state.status === 'loading' && !state.runs && <div className="panel bt-loading">正在取数据…</div>}
+          {state.status === 'error' && (
+            <div className="panel bt-error">
+              {state.error?.symbol ? `${state.error.symbol}: ` : ''}
+              {errText(state.error, t)}
+            </div>
+          )}
+          {state.status === 'loading' && !state.runs && <div className="panel bt-loading">{t('正在取数据…', 'Getting data…')}</div>}
           {state.status === 'done' && (
             <div className={dirty ? 'bt-dim' : ''}>
-              {dirty && <p className="hint warn">条件改了，点"重新计算"更新结果。</p>}
+              {dirty && <p className="hint warn">{t('条件改了，点"重新计算"更新结果。', 'Inputs changed. Tap "Recalculate" to update.')}</p>}
               <Results runs={state.runs} params={state.params} />
             </div>
           )}
 
           <section className="panel disclaimer">
-            <h2>说明（Disclaimer）</h2>
+            <h2>{t('说明（Disclaimer）', 'Disclaimer')}</h2>
             <ul>
-              <li>只是回测历史，不代表以后的表现，也不是投资建议。</li>
-              <li>数据来自 Yahoo Finance 的每日收盘价，不是实时价格。价格已按拆股调整。</li>
-              <li>第一笔在开始那天（或之后第一个交易日）收盘买入；之后每到加钱的日子收盘再买。可以买零碎股。</li>
-              <li>股息在除息日按当天收盘价买回（开再投资时）。没算股息的预扣税。</li>
-              <li>没算交易费、税和换汇。金额用这只股票自己的货币。</li>
+              <li>{t('只是回测历史，不代表以后的表现，也不是投资建议。', 'This is a look back at history. It does not predict future results and is not investment advice.')}</li>
+              <li>{t('数据来自 Yahoo Finance 的每日收盘价，不是实时价格。价格已按拆股调整。', 'Data is Yahoo Finance daily closing prices, not real-time. Prices are adjusted for splits.')}</li>
+              <li>
+                {t(
+                  '第一笔在开始那天（或之后第一个交易日）收盘买入；之后每到加钱的日子收盘再买。可以买零碎股。',
+                  'The first buy is at the close on the start date (or the next trading day); later buys are at the close on each contribution date. Fractional shares are allowed.',
+                )}
+              </li>
+              <li>{t('股息在除息日按当天收盘价买回（开再投资时）。没算股息的预扣税。', 'With reinvesting on, dividends buy more at the close on the ex-dividend date. Withholding tax on dividends is not included.')}</li>
+              <li>{t('没算交易费、税和换汇。金额用这只股票自己的货币。', "Trading fees, taxes and currency conversion are not included. Amounts are in the stock's own currency.")}</li>
             </ul>
           </section>
         </main>

@@ -1,4 +1,5 @@
 import { parseYahooChart } from './sim.js'
+import { BiError } from '../bierror.js'
 
 // 行情从哪里取：
 // - 本地 npm run dev：走 vite.config.js 里的 /yq 转发
@@ -6,9 +7,9 @@ import { parseYahooChart } from './sim.js'
 const WORKER_URL = 'https://retire-calc-quotes.qiaoh-cs.workers.dev'
 export const QUOTES_URL = import.meta.env.VITE_QUOTES_URL || (import.meta.env.DEV ? '/yq' : WORKER_URL)
 
-export class RateLimited extends Error {
+export class RateLimited extends BiError {
   constructor() {
-    super('Yahoo 暂时限制了查询次数，过几分钟再试')
+    super('Yahoo 暂时限制了查询次数，过几分钟再试', 'Yahoo is limiting requests right now. Try again in a few minutes.')
   }
 }
 
@@ -24,7 +25,7 @@ export async function fetchHistory(symbol, fromDate) {
       .then(async (res) => {
         if (res.status === 429) throw new RateLimited()
         const body = await res.json().catch(() => null)
-        if (!res.ok) throw new Error(res.status === 404 ? '找不到这个代码' : '暂时取不到数据，请稍后再试')
+        if (!res.ok) throw res.status === 404 ? new BiError('找不到这个代码', 'Symbol not found') : new BiError('暂时取不到数据，请稍后再试', "Couldn't get data. Try again later.")
         return parseYahooChart(body)
       })
       .catch((e) => {
@@ -41,7 +42,7 @@ export async function searchSymbols(q) {
   if (searches.has(key)) return searches.get(key)
   const res = await fetch(`${QUOTES_URL}/search?q=${encodeURIComponent(q)}`)
   if (res.status === 429) throw new RateLimited()
-  if (!res.ok) throw new Error('搜索暂时不能用')
+  if (!res.ok) throw new BiError('搜索暂时不能用', 'Search is unavailable right now')
   const body = await res.json()
   const items = (body.quotes || [])
     .filter((x) => x.symbol && ['EQUITY', 'ETF', 'MUTUALFUND', 'INDEX', 'CRYPTOCURRENCY'].includes(x.quoteType))

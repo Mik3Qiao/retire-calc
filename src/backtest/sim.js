@@ -1,3 +1,5 @@
+import { BiError } from '../bierror.js'
+
 // 股票回测：一开始投一笔，之后每月第一个交易日再买一笔，可选股息再投资。
 // 价格用 Yahoo 的 close（已按拆股调整，不含股息），股息单独按除息日处理。
 
@@ -7,8 +9,7 @@ const DAY = 86400000
 export function parseYahooChart(raw) {
   const r = raw?.chart?.result?.[0]
   if (!r || !r.timestamp) {
-    const msg = raw?.chart?.error?.description || '找不到这个代码'
-    throw new Error(msg)
+    throw new BiError('找不到这个代码', 'Symbol not found')
   }
   const m = r.meta || {}
   const offset = (m.gmtoffset || 0) * 1000
@@ -57,12 +58,12 @@ const ms = (date) => Date.parse(`${date}T00:00:00Z`)
 const iso = (t) => new Date(t).toISOString().slice(0, 10)
 
 export const FREQUENCIES = [
-  { key: 'none', label: '不加钱' },
-  { key: 'weekly', label: '每周' },
-  { key: 'biweekly', label: '每两周' },
-  { key: 'semimonthly', label: '每月两次（1 号、15 号）' },
-  { key: 'monthly', label: '每月' },
-  { key: 'annually', label: '每年' },
+  { key: 'none', label: '不加钱', en: 'None' },
+  { key: 'weekly', label: '每周', en: 'Weekly' },
+  { key: 'biweekly', label: '每两周', en: 'Every 2 weeks' },
+  { key: 'semimonthly', label: '每月两次（1 号、15 号）', en: 'Twice a month (1st & 15th)' },
+  { key: 'monthly', label: '每月', en: 'Monthly' },
+  { key: 'annually', label: '每年', en: 'Yearly' },
 ]
 
 // 按月加：同一个日子；那个月没有这一天（比如 31 号）就用月底
@@ -103,7 +104,7 @@ export function contributionDates(startDate, endDate, frequency) {
 export function backtest(data, { startDate, initial, contribution = 0, frequency = 'none', drip }) {
   const { days, dividends } = data
   const start = days.findIndex((d) => d.date >= startDate)
-  if (start < 0) throw new Error('这个日期之后没有交易数据')
+  if (start < 0) throw new BiError('这个日期之后没有交易数据', 'No trading data after this date')
 
   let shares = 0
   let cash = 0 // 不再投资时攒下的股息
