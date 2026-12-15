@@ -290,48 +290,6 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   font-size: 13px;
 }
 
-/* 问号提示 */
-.help {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  margin-left: 4px;
-  border-radius: 50%;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--panel);
-  background: var(--muted);
-  cursor: help;
-  vertical-align: middle;
-}
-.help::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 220px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--text);
-  color: var(--bg);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.5;
-  text-align: left;
-  pointer-events: none;
-  z-index: 20;
-  /* 没显示时用 display:none，透明的提示框也会把手机页面撑宽 */
-  display: none;
-  max-width: 70vw;
-}
-.help:hover::after,
-.help:focus::after {
-  display: block;
-}
-
 /* 可选项 */
 .opt-row {
   display: flex;

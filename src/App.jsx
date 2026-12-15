@@ -15,6 +15,7 @@ import { earliestRetirement, requiredSavings, rrspRoomInYear, simulateLife, tfsa
 import { PROVINCES, RRSP_LIMIT, START_YEAR, TAX_YEAR, TFSA_LIMIT, taxInYear } from './tax.js'
 import NumberInput from './NumberInput.jsx'
 import Nav from './Nav.jsx'
+import Help from './Help.jsx'
 import './App.css'
 
 const money = (n) =>
@@ -36,12 +37,15 @@ const ACCOUNTS = [
   { key: 'nonreg', label: '普通账户', color: 'var(--have)' },
 ]
 
-function Slider({ label, value, onChange, min, max, step, format, unit, hint, money = false }) {
+function Slider({ label, value, onChange, min, max, step, format, unit, hint, help, money = false }) {
   const p = ((value - min) / (max - min)) * 100
   return (
     <div className="slider">
       <div className="slider-head">
-        <span>{label}</span>
+        <span>
+          {label}
+          {help && <Help text={help} />}
+        </span>
         <div className="slider-value">
           <NumberInput value={value} onChange={onChange} money={money} />
           <em>{unit}</em>
@@ -195,6 +199,9 @@ export default function App() {
   const [salaryGrowth, setSalaryGrowth] = useState(2)
   const [planAge, setPlanAge] = useState(null) // null = 用最早可退休年龄
   const [showTable, setShowTable] = useState(false)
+  const [mode, setMode] = useState('detailed') // detailed：按工资算税；simple：直接填每年存多少
+  const [nonregContrib, setNonregContrib] = useState(10000) // 简单模式：每年存进普通账户
+  const simple = mode === 'simple'
 
   const valid = spendWorking >= 0 && spendRetired > 0 && lifeExpectancy > age && age >= 0
 
@@ -212,14 +219,16 @@ export default function App() {
       spendRetired,
       rrspContrib,
       tfsaContrib,
+      nonregContrib,
+      mode,
       inflation: inflation / 100,
       annualReturn: annualReturn / 100,
     }),
-    [age, lifeExpectancy, tfsa, rrsp, nonreg, salary, salaryGrowth, province, spendWorking, spendRetired, rrspContrib, tfsaContrib, inflation, annualReturn],
+    [age, lifeExpectancy, tfsa, rrsp, nonreg, salary, salaryGrowth, province, spendWorking, spendRetired, rrspContrib, tfsaContrib, nonregContrib, mode, inflation, annualReturn],
   )
 
-  // 第一年（2027）实际能存多少：RRSP 不超过工资 18% 和上限，TFSA 不超过 $7,500
-  const rrspRoom = rrspRoomInYear(salary, 0, 0)
+  // 第一年（2027）实际能存多少：RRSP 不超过工资 18% 和上限（简单模式没有工资，只看上限），TFSA 不超过 $7,500
+  const rrspRoom = simple ? RRSP_LIMIT : rrspRoomInYear(salary, 0, 0)
   const rrspC = Math.min(rrspContrib, rrspRoom)
   const tfsaC = Math.min(tfsaContrib, tfsaLimitInYear(0, 0))
 
@@ -246,6 +255,32 @@ export default function App() {
 
   const yearOf = (a) => START_YEAR + (a - age)
   const todayDollars = (amount, a) => amount / Math.pow(1 + inflation / 100, a - age)
+  // 今天的钱到某个年龄变成多少（用在提示里）
+  const grown = (amount, a) => amount * Math.pow(1 + inflation / 100, Math.max(0, a - age))
+  const retireAt = result?.retireAge ?? 65
+  const tips = {
+    spendWorking:
+      `按今天的钱填，每年随通胀（${inflation}%）上涨。\n` +
+      `明年：${money(grown(spendWorking, age + 1))}/月\n` +
+      `${retireAt} 岁退休前一年：${money(grown(spendWorking, retireAt - 1))}/月\n` +
+      `用来算工作时每年能存多少。`,
+    spendRetired:
+      `按今天的钱填，每年随通胀（${inflation}%）上涨，所以明年不是还花 ${money(spendRetired)}。\n` +
+      `明年：${money(grown(spendRetired, age + 1))}/月\n` +
+      `${retireAt} 岁退休时：${money(grown(spendRetired, retireAt))}/月\n` +
+      `${lifeExpectancy} 岁时：${money(grown(spendRetired, lifeExpectancy))}/月\n` +
+      `这是到手要花的钱。从 RRSP 取钱要交的税另外算。`,
+    salary: `今年的税前年薪。每年按"工资年涨幅"上涨。税按 ${TAX_YEAR} 年税表算，以后的税档随通胀上调。`,
+    inflation: `每年东西贵多少。花费、TFSA / RRSP 上限、税档都按这个涨。加拿大央行的目标是 2%。`,
+    annualReturn: `三个账户每年平均涨多少（扣掉费用后）。股票为主的长期平均大约 6–8%，这里每年都按同一个数算，没有大跌大涨。`,
+    salaryGrowth: `每年加薪多少。和通胀一样（2%）表示实际购买力不变。`,
+    lifeExpectancy: `钱要撑到几岁。活得比这个久，钱就不够，所以宁可填大一点。`,
+    rrspContrib: simple
+      ? `每年存进 RRSP 多少（今天的钱，随通胀涨）。不超过当年上限（${START_YEAR} 年 ${money(RRSP_LIMIT)}）。简单模式不算工资，所以不算 RRSP 省的税；退休后取出来仍然要交税。`
+      : `每年存进 RRSP 多少（今天的钱，随通胀涨）。最多存上一年工资的 18%，${START_YEAR} 年不超过 ${money(RRSP_LIMIT)}。存的钱从应税收入里减掉，所以能省税。`,
+    tfsaContrib: `每年存进 TFSA 多少。${START_YEAR} 年上限 ${money(TFSA_LIMIT)}，以后随通胀涨，取整到 $500。里面赚的钱和取出来都不交税。`,
+    nonregContrib: `每年存进普通（非注册）账户多少（今天的钱，随通胀涨）。没有上限。这里按投资收益不交税简化。`,
+  }
 
   return (
     <div className="page">
@@ -258,9 +293,23 @@ export default function App() {
 
       <div className="layout">
         <aside className="panel inputs">
+          <div className="mode-switch" role="tablist" aria-label="计算模式">
+            <button role="tab" aria-selected={!simple} className={!simple ? 'on' : ''} onClick={() => setMode('detailed')}>
+              详细模式
+            </button>
+            <button role="tab" aria-selected={simple} className={simple ? 'on' : ''} onClick={() => setMode('simple')}>
+              简单模式
+            </button>
+          </div>
+          <p className="muted hint mode-desc">
+            {simple ? '不算工资和税，直接填每年往每个账户存多少。' : '按工资和省份算税，剩下的钱自动存。'}
+          </p>
+
           <h2>你的情况</h2>
           <Slider label="现在年龄" value={age} onChange={setAge} min={18} max={80} step={1} format={(v) => `${v}`} unit="岁" />
-          <Slider label="税前年薪" value={salary} onChange={setSalary} min={0} max={400000} step={1000} format={short} money unit="$/年" />
+          {!simple && (
+            <Slider label="税前年薪" help={tips.salary} value={salary} onChange={setSalary} min={0} max={400000} step={1000} format={short} money unit="$/年" />
+          )}
           <label className="select">
             <span>省份</span>
             <select value={province} onChange={(e) => setProvince(e.target.value)}>
@@ -271,9 +320,11 @@ export default function App() {
               ))}
             </select>
           </label>
-          <Slider label="退休前每月花" value={spendWorking} onChange={setSpendWorking} min={0} max={20000} step={100} format={short} money unit="$/月" />
-          <Slider label="退休后每月花" value={spendRetired} onChange={setSpendRetired} min={500} max={20000} step={100} format={short} money unit="$/月" />
-          <p className="muted hint">都按今天的钱填，以后会随通胀自动上涨。</p>
+          {!simple && (
+            <Slider label="退休前每月花" help={tips.spendWorking} value={spendWorking} onChange={setSpendWorking} min={0} max={20000} step={100} format={short} money unit="$/月" />
+          )}
+          <Slider label="退休后每月花" help={tips.spendRetired} value={spendRetired} onChange={setSpendRetired} min={500} max={20000} step={100} format={short} money unit="$/月" />
+          <p className="muted hint">按今天的钱填，以后每年随通胀上涨。点 ? 看具体数字。</p>
 
           <h2 className="sub">现在的钱</h2>
           <Slider label="TFSA" value={tfsa} onChange={setTfsa} min={0} max={1000000} step={5000} format={short} money unit="$" />
@@ -283,6 +334,7 @@ export default function App() {
           <h2 className="sub">每年存入</h2>
           <Slider
             label="RRSP"
+            help={tips.rrspContrib}
             value={rrspContrib}
             onChange={setRrspContrib}
             min={0}
@@ -290,10 +342,11 @@ export default function App() {
             step={500}
             format={short} money
             unit="$/年"
-            hint={`你的上限 ${short(rrspRoom)}`}
+            hint={simple ? `${START_YEAR} 上限 ${short(RRSP_LIMIT)}` : `你的上限 ${short(rrspRoom)}`}
           />
           <Slider
             label="TFSA"
+            help={tips.tfsaContrib}
             value={tfsaContrib}
             onChange={setTfsaContrib}
             min={0}
@@ -303,16 +356,36 @@ export default function App() {
             unit="$/年"
             hint={`${START_YEAR} 上限 ${short(TFSA_LIMIT)}`}
           />
+          {simple && (
+            <Slider
+              label="普通账户"
+              help={tips.nonregContrib}
+              value={nonregContrib}
+              onChange={setNonregContrib}
+              min={0}
+              max={200000}
+              step={1000}
+              format={short}
+              money
+              unit="$/年"
+            />
+          )}
           {(rrspContrib > rrspRoom || tfsaContrib > TFSA_LIMIT) && (
             <p className="hint warn">超过上限的部分不算，只按上限存。</p>
           )}
-          <p className="muted hint">RRSP 存的钱会从应税收入里减掉。剩下的钱自动进普通账户。</p>
+          <p className="muted hint">
+            {simple
+              ? `一年一共存 ${money(Math.min(rrspContrib, rrspRoom) + Math.min(tfsaContrib, TFSA_LIMIT) + nonregContrib)}，以后每年随通胀涨。`
+              : 'RRSP 存的钱会从应税收入里减掉。剩下的钱自动进普通账户。'}
+          </p>
 
           <h2 className="sub">假设</h2>
-          <Slider label="活到" value={lifeExpectancy} onChange={setLifeExpectancy} min={60} max={110} step={1} format={(v) => `${v}`} unit="岁" />
-          <Slider label="通胀率" value={inflation} onChange={setInflation} min={0} max={8} step={0.1} format={(v) => `${v}%`} unit="%/年" />
-          <Slider label="投资年回报率" value={annualReturn} onChange={setAnnualReturn} min={0} max={15} step={0.1} format={(v) => `${v}%`} unit="%/年" />
-          <Slider label="工资年涨幅" value={salaryGrowth} onChange={setSalaryGrowth} min={0} max={8} step={0.1} format={(v) => `${v}%`} unit="%/年" />
+          <Slider label="活到" help={tips.lifeExpectancy} value={lifeExpectancy} onChange={setLifeExpectancy} min={60} max={110} step={1} format={(v) => `${v}`} unit="岁" />
+          <Slider label="通胀率" help={tips.inflation} value={inflation} onChange={setInflation} min={0} max={8} step={0.1} format={(v) => `${v}%`} unit="%/年" />
+          <Slider label="投资年回报率" help={tips.annualReturn} value={annualReturn} onChange={setAnnualReturn} min={0} max={15} step={0.1} format={(v) => `${v}%`} unit="%/年" />
+          {!simple && (
+            <Slider label="工资年涨幅" help={tips.salaryGrowth} value={salaryGrowth} onChange={setSalaryGrowth} min={0} max={8} step={0.1} format={(v) => `${v}%`} unit="%/年" />
+          )}
         </aside>
 
         <main className="content">
@@ -355,7 +428,7 @@ export default function App() {
                 </div>
               </section>
 
-              <TaxCard salary={salary} province={province} rrspC={rrspC} tfsaC={tfsaC} spendWorking={spendWorking} />
+              {!simple && <TaxCard salary={salary} province={province} rrspC={rrspC} tfsaC={tfsaC} spendWorking={spendWorking} />}
 
               <section className="panel">
                 <div className="plan-head">
@@ -455,12 +528,12 @@ export default function App() {
                             <td>{money(r.rrsp)}</td>
                             <td className={r.nonreg < 0 ? 'bad-t' : ''}>{money(r.nonreg)}</td>
                             <td><b>{money(r.total)}</b></td>
-                            <td>{money(r.spendMonthly)}</td>
+                            <td>{r.spendMonthly > 0 ? money(r.spendMonthly) : '—'}</td>
                             <td className={r.working ? 'good-t' : ''}>
                               {r.working ? `+${money(r.rrspC)}` : r.rrspGross > 0 ? `−${money(r.rrspGross)}` : '—'}
                             </td>
                             <td className={r.working ? 'good-t' : 'bad-t'}>
-                              {r.working ? money(r.taxSaved) : r.rrspTax > 0 ? money(r.rrspTax) : '—'}
+                              {r.working ? (r.taxSaved != null ? money(r.taxSaved) : '—') : r.rrspTax > 0 ? money(r.rrspTax) : '—'}
                             </td>
                           </tr>
                         ))}

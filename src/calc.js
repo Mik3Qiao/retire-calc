@@ -52,7 +52,19 @@ export function simulateLife(p) {
     const row = { age: curAge, y, working, ...snapshot(), spendMonthly: 0 }
     const flow = { tfsa: 0, rrsp: 0, nonreg: 0 } // 当年每个账户的进出（正 = 存入）
 
-    if (working) {
+    if (working && p.mode === 'simple') {
+      // 简单模式：不算工资和税，直接按填的数每年存（今天的钱，随通胀涨）。RRSP / TFSA 仍然不超过当年上限
+      const rrspC = Math.min(rrspContrib * infl, RRSP_LIMIT * infl)
+      const tfsaC = Math.min(tfsaContrib * infl, tfsaLimitInYear(y, inflation))
+      const nonregC = (p.nonregContrib || 0) * infl
+      flow.rrsp = rrspC
+      flow.tfsa = tfsaC
+      flow.nonreg = nonregC
+      Object.assign(row, {
+        rrspC, tfsaC, toNonreg: nonregC, spendMonthly: 0,
+        rrspCapped: rrspC < rrspContrib * infl - 1, tfsaCapped: tfsaC < tfsaContrib * infl - 1,
+      })
+    } else if (working) {
       const gross = salary * Math.pow(1 + salaryGrowth, y)
       const spend = spendWorking * 12 * infl
       let rrspC = Math.min(rrspContrib * infl, rrspRoomInYear(prevGross, y, inflation))

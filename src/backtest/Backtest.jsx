@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Area, ComposedChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import NumberInput from '../NumberInput.jsx'
 import Nav from '../Nav.jsx'
+import Help from '../Help.jsx'
 import { fetchHistory, searchSymbols } from './api.js'
 import { FREQUENCIES, backtest, downsample, mergeSeries } from './sim.js'
 import '../App.css'
@@ -47,13 +48,6 @@ function makeFmt(currency) {
 
 const pct = (n, digits = 1) => (n == null || Number.isNaN(n) ? '—' : `${n >= 0 ? '+' : ''}${(n * 100).toFixed(digits)}%`)
 
-function Help({ text }) {
-  return (
-    <span className="help" tabIndex={0} role="note" aria-label={text} data-tip={text}>
-      ?
-    </span>
-  )
-}
 
 function SearchIcon() {
   return (
