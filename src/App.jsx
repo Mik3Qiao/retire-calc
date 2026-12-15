@@ -199,7 +199,7 @@ export default function App() {
   const [salaryGrowth, setSalaryGrowth] = useState(2)
   const [planAge, setPlanAge] = useState(null) // null = 用最早可退休年龄
   const [showTable, setShowTable] = useState(false)
-  const [mode, setMode] = useState('detailed') // detailed：按工资算税；simple：直接填每年存多少
+  const [mode, setMode] = useState('simple') // simple（默认）：直接填每年存多少；detailed：按工资算税
   const [nonregContrib, setNonregContrib] = useState(10000) // 简单模式：每年存进普通账户
   const simple = mode === 'simple'
 

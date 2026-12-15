@@ -9,12 +9,12 @@ import '../App.css'
 import './backtest.css'
 
 const SUGGESTED = [
+  { symbol: 'QQQ', label: 'Nasdaq 100' },
+  { symbol: 'SPY', label: 'S&P 500' },
   { symbol: 'AAPL', label: 'Apple' },
-  { symbol: 'TSLA', label: 'Tesla' },
-  { symbol: 'GOOGL', label: 'Google' },
+  { symbol: 'VFV.TO', label: 'S&P 500 加元' },
   { symbol: 'MSFT', label: 'Microsoft' },
-  { symbol: 'VOO', label: 'S&P 500（美元）' },
-  { symbol: 'VFV.TO', label: 'S&P 500（加元）' },
+  { symbol: 'GOOGL', label: 'Google' },
 ]
 const QUICK_DATES = [1, 3, 5, 10]
 // 每只股票单独请求一次 Worker，没有硬上限；页面上最多 5 只，图才看得清
