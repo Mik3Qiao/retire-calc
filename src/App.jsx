@@ -21,7 +21,8 @@ const money = (n) =>
 const short = (n) => {
   const a = Math.abs(n)
   if (a >= 1e6) return `$${(n / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`
-  if (a >= 1e3) return `$${Math.round(n / 1e3)}K`
+  if (a >= 1e4) return `$${Math.round(n / 1e3)}K`
+  if (a >= 1e3) return `$${parseFloat((n / 1e3).toFixed(1))}K`
   return `$${Math.round(n)}`
 }
 
