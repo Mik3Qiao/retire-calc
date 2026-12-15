@@ -240,6 +240,20 @@ function Results({ runs, params }) {
   const single = runs.length === 1
   const mixedCurrency = new Set(runs.map((x) => x.data.currency)).size > 1
   const chart = useMemo(() => downsample(mergeSeries(runs)), [runs])
+  // 横轴刻度：长于 2 年每年一个（那年第一个点），短的每 3 个月一个，避免重复的年份
+  const ticks = useMemo(() => {
+    const long = r.years > 2
+    const seen = new Set()
+    return chart
+      .filter((p) => {
+        const k = long ? p.date.slice(0, 4) : p.date.slice(0, 7)
+        const month = Number(p.date.slice(5, 7))
+        if (seen.has(k) || (!long && (month - 1) % 3 !== 0)) return false
+        seen.add(k)
+        return true
+      })
+      .map((p) => p.date)
+  }, [chart, r.years])
   const lateStarts = runs.filter((x) => Date.parse(x.result.startDate) - Date.parse(params.startDate) > 10 * 86400000)
   const freqLabel = FREQUENCIES.find((f) => f.key === params.frequency)?.label
 
@@ -334,7 +348,9 @@ function Results({ runs, params }) {
                 tickLine={false}
                 axisLine={false}
                 fontSize={12}
-                minTickGap={48}
+                ticks={ticks}
+                interval="preserveStartEnd"
+                minTickGap={24}
                 tickFormatter={(d) => (r.years > 2 ? d.slice(0, 4) : d.slice(0, 7))}
               />
               <YAxis tickFormatter={fmt.short} stroke="var(--muted)" tickLine={false} axisLine={false} fontSize={12} width={64} />
@@ -371,10 +387,19 @@ function Results({ runs, params }) {
           </div>
           <div className="panel fact">
             <span className="muted">股息再投资多赚</span>
-            <b className={main.drip.on - main.drip.off >= 0 ? 'good-t' : 'bad-t'}>{fmt.money(main.drip.on - main.drip.off)}</b>
-            <span className="muted small">
-              开 {fmt.short(main.drip.on)} vs 关 {fmt.short(main.drip.off)}
-            </span>
+            {r.divTotal > 0 ? (
+              <>
+                <b className={main.drip.on - main.drip.off >= 0 ? 'good-t' : 'bad-t'}>{fmt.money(main.drip.on - main.drip.off)}</b>
+                <span className="muted small">
+                  开 {fmt.short(main.drip.on)} vs 关 {fmt.short(main.drip.off)}
+                </span>
+              </>
+            ) : (
+              <>
+                <b>—</b>
+                <span className="muted small">这段时间没发股息</span>
+              </>
+            )}
           </div>
           <div className="panel fact">
             <span className="muted">现在持有</span>
