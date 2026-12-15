@@ -444,8 +444,9 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
 }
 
 /* 结果：minmax(0, 1fr) 让大数字不会把卡片撑出内容区 */
+/* 结果栏最宽约 740px，一行 4 张太挤，改成 2×2 */
 .stats.four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 /* 数字大小跟着卡片宽度走（cqi = 卡片宽度的 1%），卡片再窄也放得下 */
 .stats.four .stat {
@@ -453,7 +454,7 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   min-width: 0;
 }
 .stats.four .stat-big {
-  font-size: clamp(1rem, 13cqi, 1.9rem);
+  font-size: clamp(1rem, 13cqi, 2.4rem);
   white-space: nowrap;
 }
 .stats.four .stat-note {
@@ -471,7 +472,7 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
 }
 .bt-facts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 @media (max-width: 1200px) {
