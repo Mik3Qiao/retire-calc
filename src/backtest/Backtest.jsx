@@ -224,7 +224,13 @@ function ChartTooltip({ active, payload, runs, fmt }) {
       {runs.map((r, i) =>
         row[r.key] == null ? null : (
           <div className="tip-row" key={r.key}>
-            <i className="dot" style={{ background: LINE_COLORS[i] }} /> {runs.length > 1 ? r.label : '市值'} <b>{fmt.money(row[r.key])}</b>
+            <i className="dot" style={{ background: LINE_COLORS[i] }} /> {runs.length > 1 ? r.label : '市值'}
+            <b>
+              {fmt.money(row[r.key])}
+              {row.invested > 0 && (
+                <span className={`tip-pct ${row[r.key] >= row.invested ? 'good-t' : 'bad-t'}`}> {pct(row[r.key] / row.invested - 1)}</span>
+              )}
+            </b>
           </div>
         ),
       )}
@@ -263,6 +269,9 @@ function Results({ runs, params }) {
   }, [chart, r.years])
   const lateStarts = runs.filter((x) => Date.parse(x.result.startDate) - Date.parse(params.startDate) > 10 * 86400000)
   const freqLabel = FREQUENCIES.find((f) => f.key === params.frequency)?.label
+  // "5 年" / "10 年"；不是整年就写一位小数
+  const periodLabel = Math.abs(r.years - Math.round(r.years)) < 0.05 ? `${Math.round(r.years)} 年` : `${r.years.toFixed(1)} 年`
+  const ranked = runs.map((x, i) => ({ ...x, color: LINE_COLORS[i] })).sort((a, b) => b.result.totalReturn - a.result.totalReturn)
 
   return (
     <>
@@ -334,6 +343,17 @@ function Results({ runs, params }) {
           </h2>
           <span className="muted">鼠标移到图上看每一天</span>
         </div>
+        {/* 每只的总回报，从高到低 */}
+        <div className="returns-row">
+          <span className="returns-label">{periodLabel}总回报</span>
+          {ranked.map((x) => (
+            <span key={x.key} className="return-pill" style={{ '--line': x.color }}>
+              <i className="dot" />
+              {single ? '' : <b>{x.label}</b>}
+              <strong className={x.result.totalReturn >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.totalReturn)}</strong>
+            </span>
+          ))}
+        </div>
         {lateStarts.map((x) => (
           <p key={x.key} className="hint warn">
             {x.label} 的数据从 {x.result.startDate} 才开始，就从那天算。
@@ -377,6 +397,7 @@ function Results({ runs, params }) {
           {runs.map((x, i) => (
             <span key={x.key}>
               <i className="dot" style={{ background: LINE_COLORS[i] }} /> {single ? '市值' : x.label}
+              <span className={x.result.totalReturn >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.totalReturn)}</span>
             </span>
           ))}
           <span>

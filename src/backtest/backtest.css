@@ -770,3 +770,43 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
     animation: none;
   }
 }
+
+/* 图上方：每只的总回报 */
+.returns-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.returns-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.return-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line) 50%, var(--border));
+  background: color-mix(in srgb, var(--line) 12%, var(--bg));
+  font-size: 13px;
+}
+.return-pill .dot {
+  background: var(--line);
+}
+.return-pill strong {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.legend-row span span {
+  margin-left: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tip-pct {
+  font-size: 12px;
+  font-weight: 600;
+}
