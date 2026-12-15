@@ -38,7 +38,8 @@ const ACCOUNTS = [
   { key: 'nonreg', label: '普通账户', color: 'var(--have)' },
 ]
 
-function Slider({ label, value, onChange, min, max, step, format, unit, hint, help, money = false }) {
+// max：滑块最右边；inputMax：手动输入最多能填多少（不填就不限）
+function Slider({ label, value, onChange, min, max, step, format, unit, hint, help, money = false, inputMax }) {
   const p = ((value - min) / (max - min)) * 100
   return (
     <div className="slider">
@@ -48,7 +49,7 @@ function Slider({ label, value, onChange, min, max, step, format, unit, hint, he
           {help && <Help text={help} />}
         </span>
         <div className="slider-value">
-          <NumberInput value={value} onChange={onChange} money={money} />
+          <NumberInput value={value} onChange={(v) => onChange(inputMax != null ? Math.min(inputMax, v) : v)} money={money} />
           <em>{unit}</em>
         </div>
       </div>
@@ -287,7 +288,7 @@ export default function App() {
       ? `每年存进 RRSP 多少（今天的钱，随通胀涨）。不超过当年上限（${START_YEAR} 年 ${money(RRSP_LIMIT)}）。简单模式不算工资，所以不算 RRSP 省的税；退休后取出来仍然要交税。`
       : `每年存进 RRSP 多少（今天的钱，随通胀涨）。最多存上一年工资的 18%，${START_YEAR} 年不超过 ${money(RRSP_LIMIT)}。存的钱从应税收入里减掉，所以能省税。`,
     tfsaContrib: `每年存进 TFSA 多少。${START_YEAR} 年上限 ${money(TFSA_LIMIT)}，以后随通胀涨，取整到 $500。里面赚的钱和取出来都不交税。`,
-    nonregContrib: `每年存进普通（非注册）账户多少（今天的钱，随通胀涨）。没有上限。这里按投资收益不交税简化。`,
+    nonregContrib: `每年存进普通（非注册）账户多少（今天的钱，随通胀涨）。滑块到 $150K，手动输入最多 $1M。这里按投资收益不交税简化。`,
   }
 
   return (
@@ -378,8 +379,9 @@ export default function App() {
               value={nonregContrib}
               onChange={setNonregContrib}
               min={0}
-              max={200000}
-              step={1000}
+              max={150000}
+              inputMax={1000000}
+              step={500}
               format={short}
               money
               unit="$/年"
