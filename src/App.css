@@ -85,10 +85,13 @@ h2.sub {
   font-size: 13px;
 }
 
-/* 输入 */
-.inputs {
-  position: sticky;
-  top: 20px;
+/* 输入：只在宽屏（左右两栏）时跟着滚动停在顶部。
+   手机上是一栏，面板比屏幕高，停住会让下面的内容像"分开滑"一样 */
+@media (min-width: 861px) {
+  .inputs {
+    position: sticky;
+    top: 20px;
+  }
 }
 .slider {
   margin-bottom: 18px;
