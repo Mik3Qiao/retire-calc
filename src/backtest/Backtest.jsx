@@ -16,8 +16,9 @@ const SUGGESTED = [
   { symbol: 'VFV.TO', label: 'S&P 500（加元）' },
 ]
 const QUICK_DATES = [1, 3, 5, 10]
-const MAX_COMPARE = 3
-const LINE_COLORS = ['var(--accent)', 'var(--have)', 'var(--good)']
+// 每只股票单独请求一次 Worker，没有硬上限；页面上最多 5 只，图才看得清
+const MAX_COMPARE = 5
+const LINE_COLORS = ['var(--accent)', 'var(--have)', 'var(--good)', 'var(--work)', 'var(--pink)']
 
 // 用本地日期，不用 UTC：温哥华晚上 5 点以后 UTC 已经是第二天，"5 年前"会差一天
 const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -72,8 +73,9 @@ function CalendarIcon() {
   )
 }
 
-function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，再从列表里选' }) {
-  const [q, setQ] = useState(value)
+// 搜索框：选中一个（点列表或按回车）就交给 onPick，然后清空，方便接着加下一只
+function SymbolPicker({ onPick, disabled, placeholder = '输入代码或名字，再从列表里选' }) {
+  const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
   const [hi, setHi] = useState(0)
@@ -82,8 +84,6 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
   const timer = useRef(null)
   const latest = useRef('') // 只用最后一次输入的结果，慢回来的旧结果丢掉
   const listId = useId()
-
-  useEffect(() => setQ(value), [value])
 
   const onChange = (text) => {
     setQ(text)
@@ -114,9 +114,12 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
 
   const pick = (sym) => {
     const s = sym.trim().toUpperCase()
+    if (!s) return
+    onPick(s)
     setOpen(false)
-    setQ(s)
-    if (s) onPick(s)
+    setQ('')
+    setItems([])
+    latest.current = ''
   }
 
   return (
@@ -138,6 +141,7 @@ function SymbolPicker({ value, onPick, placeholder = '输入代码或名字，�
           aria-controls={listId}
           aria-activedescendant={open && items[hi] ? `${listId}-${hi}` : undefined}
           value={q}
+          disabled={disabled}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           onFocus={(e) => {
@@ -438,8 +442,8 @@ function Results({ runs, params }) {
 }
 
 export default function Backtest() {
-  const [symbols, setSymbols] = useState([''])
-  const [showCompare, setShowCompare] = useState(false)
+  const [symbols, setSymbols] = useState([]) // 已选的股票，第一只是主股票
+  const [flash, setFlash] = useState(null) // { symbol, kind: 'added' | 'dup' | 'full', n }：刚加的那只闪一下
   const [initial, setInitial] = useState(10000)
   const [startDate, setStartDate] = useState(yearsAgo(5))
   const [drip, setDrip] = useState(true)
@@ -455,9 +459,11 @@ export default function Backtest() {
   const [state, setState] = useState({ status: 'idle' }) // idle | loading | done | error
   const [lastParams, setLastParams] = useState(null)
 
-  const picked = symbols.filter(Boolean)
+  const picked = symbols
   const main = picked[0]
-  const currency = (main && meta[main]?.currency) || (main ? guessCurrency(main) : 'USD')
+  const curOf = (s) => meta[s]?.currency || guessCurrency(s)
+  const currencies = [...new Set(picked.map(curOf))]
+  const currency = currencies.length > 1 ? '各自的货币' : main ? curOf(main) : 'USD'
   const params = { symbols: picked, initial, startDate, drip, contribution, frequency }
   const dirty = state.status === 'done' && JSON.stringify(params) !== JSON.stringify(lastParams)
 
@@ -471,7 +477,23 @@ export default function Backtest() {
     }
   }, [picked.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const setSymbolAt = (i, s) => setSymbols((list) => list.map((x, k) => (k === i ? s : x)))
+  // 加一只：已经有了就让那只闪一下；满 5 只就提示
+  const addSymbol = (s) => {
+    const n = Date.now()
+    if (symbols.includes(s)) return setFlash({ symbol: s, kind: 'dup', n })
+    if (symbols.length >= MAX_COMPARE) return setFlash({ symbol: s, kind: 'full', n })
+    setSymbols((l) => [...l, s])
+    setFlash({ symbol: s, kind: 'added', n })
+  }
+  const removeSymbol = (s) => setSymbols((l) => l.filter((x) => x !== s))
+  const toggleSuggested = (s) => (symbols.includes(s) ? removeSymbol(s) : addSymbol(s))
+
+  // 提示文字 2.5 秒后消失
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 2500)
+    return () => clearTimeout(t)
+  }, [flash])
 
   const calculate = async () => {
     if (!picked.length) return
@@ -508,51 +530,61 @@ export default function Backtest() {
 
       <div className="layout bt-layout">
         <aside className="panel inputs bt-steps">
-          <Step n={1} title="选一只股票">
-            <SymbolPicker value={symbols[0]} onPick={(s) => setSymbolAt(0, s)} />
-            {main && meta[main]?.name && (
-              <div className="bt-meta">
-                {meta[main].name} · {meta[main].exchange} · {meta[main].currency}
+          <Step n={1} title="选股票">
+            <SymbolPicker
+              onPick={addSymbol}
+              disabled={symbols.length >= MAX_COMPARE}
+              placeholder={symbols.length >= MAX_COMPARE ? `最多 ${MAX_COMPARE} 只，删掉一只才能再加` : symbols.length ? '再加一只来比较…' : '输入代码或名字，再从列表里选'}
+            />
+
+            <div className="picked-head">
+              <span>
+                已选 <b>{symbols.length}</b> / {MAX_COMPARE}
+                <Help text={`选 1 只看它自己；选 2 到 ${MAX_COMPARE} 只就一起比较，用同样的钱、同样的日子。`} />
+              </span>
+              {symbols.length > 1 && (
+                <button className="link-btn" onClick={() => setSymbols([])}>
+                  全部清空
+                </button>
+              )}
+            </div>
+            <div className="picked" aria-live="polite">
+              {symbols.length === 0 && <span className="picked-empty">还没选，搜一个或点下面的</span>}
+              {symbols.map((s, i) => (
+                <span
+                  // 闪一下时换 key，让动画每次都重新播放
+                  key={flash?.symbol === s ? `${s}-${flash.n}` : s}
+                  className={`ticker-chip ${flash?.symbol === s && flash.kind === 'added' ? 'pop' : ''} ${flash?.symbol === s && flash.kind === 'dup' ? 'shake' : ''} ${meta[s]?.error ? 'err' : ''}`}
+                  style={{ '--line': LINE_COLORS[i] }}
+                  title={meta[s]?.name || s}
+                >
+                  <i className="dot" />
+                  <b>{s}</b>
+                  {meta[s]?.currency && <span className="chip-cur">{meta[s].currency}</span>}
+                  {meta[s]?.error && <span className="chip-cur">找不到</span>}
+                  <button aria-label={`删掉 ${s}`} onClick={() => removeSymbol(s)}>
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            {flash && (
+              <div key={flash.n} className={`toast ${flash.kind}`} role="status">
+                {flash.kind === 'added' && `✓ 已加入 ${flash.symbol}${symbols.length > 1 ? `，现在比较 ${symbols.length} 只` : ''}`}
+                {flash.kind === 'dup' && `${flash.symbol} 已经在里面了`}
+                {flash.kind === 'full' && `最多 ${MAX_COMPARE} 只，先删掉一只`}
               </div>
             )}
-            {main && meta[main]?.error && <div className="bt-meta bad-t">暂时取不到 {main} 的数据</div>}
-            <div className="or">或者选一个常见的</div>
+
+            <div className="or">或者点常见的（再点一下取消）</div>
             <div className="suggest">
               {SUGGESTED.map((s) => (
-                <button key={s.symbol} className={`suggest-btn ${symbols[0] === s.symbol ? 'on' : ''}`} onClick={() => setSymbolAt(0, s.symbol)}>
+                <button key={s.symbol} className={`suggest-btn ${symbols.includes(s.symbol) ? 'on' : ''}`} aria-pressed={symbols.includes(s.symbol)} onClick={() => toggleSuggested(s.symbol)}>
                   <b>{s.label}</b>
                   <span>{s.symbol}</span>
                 </button>
               ))}
             </div>
-            <button
-              className="disclose"
-              aria-expanded={showCompare}
-              onClick={() => {
-                setShowCompare((v) => !v)
-                if (!showCompare && symbols.length < 2) setSymbols((l) => [...l, ''])
-              }}
-            >
-              <span className={`caret ${showCompare ? 'open' : ''}`}>▸</span> 想比较几只股票？
-              <Help text={`最多 ${MAX_COMPARE} 只，用同样的钱、同样的日子一起算。`} />
-            </button>
-            {showCompare && (
-              <div className="compare-inputs">
-                {symbols.slice(1).map((s, k) => (
-                  <div className="compare-row" key={k}>
-                    <SymbolPicker value={s} onPick={(v) => setSymbolAt(k + 1, v)} placeholder={`第 ${k + 2} 只股票`} />
-                    <button className="icon-btn" aria-label="删掉这只" onClick={() => setSymbols((l) => l.filter((_, i) => i !== k + 1))}>
-                      ×
-                    </button>
-                  </div>
-                ))}
-                {symbols.length < MAX_COMPARE && (
-                  <button className="add-btn" onClick={() => setSymbols((l) => [...l, ''])}>
-                    + 再加一只
-                  </button>
-                )}
-              </div>
-            )}
           </Step>
 
           <Step n={2} title={`一开始投多少（${currency}）`}>
