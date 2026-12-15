@@ -442,8 +442,14 @@ export default function Backtest() {
   const [initial, setInitial] = useState(10000)
   const [startDate, setStartDate] = useState(yearsAgo(5))
   const [drip, setDrip] = useState(true)
-  const [contribution, setContribution] = useState(500)
-  const [frequency, setFrequency] = useState('monthly')
+  const [contribution, setContributionRaw] = useState(null) // 默认不加钱：金额空着
+  const [frequency, setFrequency] = useState('none')
+  // 填了金额但还选着"不加钱"，就自动改成每月；清空金额就改回"不加钱"
+  const setContribution = (v) => {
+    setContributionRaw(v)
+    if (v > 0 && frequency === 'none') setFrequency('monthly')
+    if (!v && frequency !== 'none') setFrequency('none')
+  }
   const [meta, setMeta] = useState({}) // 代码 → { name, currency }
   const [state, setState] = useState({ status: 'idle' }) // idle | loading | done | error
   const [lastParams, setLastParams] = useState(null)
@@ -477,7 +483,7 @@ export default function Backtest() {
           const data = await fetchHistory(s, from).catch((e) => {
             throw new Error(`${s}：${e.message}`)
           })
-          const base = { startDate: p.startDate, initial: p.initial, contribution: p.contribution, frequency: p.frequency }
+          const base = { startDate: p.startDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
           const on = backtest(data, { ...base, drip: true })
           const off = backtest(data, { ...base, drip: false })
           return { key: `s${idx}`, label: s, data, result: p.drip ? on : off, drip: { on: on.finalValue, off: off.finalValue } }
@@ -587,7 +593,7 @@ export default function Backtest() {
             <div className="contrib">
               <div className="field-box">
                 <span className="field-prefix">$</span>
-                <NumberInput className="field-input" value={contribution} onChange={setContribution} money />
+                <NumberInput className="field-input" value={contribution} onChange={setContribution} money allowEmpty placeholder="金额" />
               </div>
               <select className="field-select" value={frequency} onChange={(e) => setFrequency(e.target.value)} aria-label="多久加一次">
                 {FREQUENCIES.map((f) => (
