@@ -119,7 +119,7 @@ export function simulateLife(p) {
     row.total = row.tfsa + row.rrsp + row.nonreg
     rows.push(row)
   }
-  const end = { age: age + years, y: years, working: false, ...snapshot(), spendMonthly: 0 }
+  const end = { age: age + years, y: years, working: false, infl: Math.pow(1 + inflation, years), ...snapshot(), spendMonthly: 0 }
   end.total = end.tfsa + end.rrsp + end.nonreg
   rows.push(end)
   return { rows, runOutAge }
@@ -156,6 +156,33 @@ export function shortfall(p, retireAge) {
     now: smallestAmount((x) => enough({ ...p, nonreg: p.nonreg + x })),
     atRetire: smallestAmount((x) => enough({ ...p, extraAt: { age: retireAge, amount: x } })),
   }
+}
+
+// 保本的每月花费（今天的钱）：退休后每月最多花多少，到 lifeExpectancy 时本金扣掉通胀后
+// 还不少于退休那年的本金。和页面用同一套模拟，所以 RRSP 取钱的税和取钱顺序都算在内。
+export function breakevenSpend(p, retireAge) {
+  if (retireAge >= p.lifeExpectancy) return null
+  const run = (s) => simulateLife({ ...p, spendRetired: s, retireAge })
+  const real = (row) => row.total / (row.infl ?? Math.pow(1 + p.inflation, row.y))
+  const start = run(0).rows.find((r) => r.age === retireAge)
+  if (!start || start.total <= 0) return { monthly: 0, startReal: 0 }
+  const target = real(start)
+  const ok = (s) => {
+    const sim = run(s)
+    return sim.runOutAge === null && real(sim.rows.at(-1)) >= target
+  }
+  // 上限：先按"真实回报 × 本金"估一个，不够就翻倍
+  const realRate = (1 + p.annualReturn) / (1 + p.inflation) - 1
+  let hi = Math.max(100, (target * Math.max(realRate, 0.01)) / 12) * 2
+  while (ok(hi) && hi < 1e9) hi *= 2
+  let lo = 0
+  if (!ok(lo)) return { monthly: 0, startReal: target }
+  while (hi - lo > 1) {
+    const mid = (lo + hi) / 2
+    if (ok(mid)) lo = mid
+    else hi = mid
+  }
+  return { monthly: Math.floor(lo), startReal: target, realRate }
 }
 
 // 最早可以退休的年龄：从那一年起不再工作，钱也能撑到 lifeExpectancy。

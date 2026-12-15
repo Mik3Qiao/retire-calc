@@ -712,3 +712,53 @@ tr.mark td {
   background: var(--accent);
   color: #fff;
 }
+
+/* 保本的每月花费 */
+.be-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.be-box.ok {
+  border-color: color-mix(in srgb, var(--good) 45%, var(--border));
+}
+.be-box.over {
+  border-color: color-mix(in srgb, var(--have) 50%, var(--border));
+}
+.be-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+.be-head b {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.be-head em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 4px;
+}
+.be-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.be-compare {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.be-box.ok .be-compare {
+  color: var(--good);
+}
+.be-box.over .be-compare {
+  color: var(--have);
+}

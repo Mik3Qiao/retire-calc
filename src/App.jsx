@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { earliestRetirement, requiredSavings, rrspRoomInYear, shortfall, simulateLife, tfsaLimitInYear } from './calc.js'
+import { breakevenSpend, earliestRetirement, requiredSavings, rrspRoomInYear, shortfall, simulateLife, tfsaLimitInYear } from './calc.js'
 import { PROVINCES, RRSP_LIMIT, START_YEAR, TAX_YEAR, TFSA_LIMIT, taxInYear } from './tax.js'
 import NumberInput from './NumberInput.jsx'
 import Nav from './Nav.jsx'
@@ -269,7 +269,9 @@ export default function App() {
     }))
     // 钱不够时，算出想在这个年龄退休还差多少
     const gap = sim.runOutAge !== null ? shortfall(base, retireAge) : null
-    return { savings, needNow, earliest, retireAge, sim, atRetire, chart, gap }
+    // 保本：退休后每月最多花多少，本金扣掉通胀后不缩水
+    const breakeven = breakevenSpend(base, retireAge)
+    return { savings, needNow, earliest, retireAge, sim, atRetire, chart, gap, breakeven }
   }, [valid, base, planAge, lifeExpectancy, age, spendRetired])
 
   const yearOf = (a) => START_YEAR + (a - age)
@@ -344,6 +346,16 @@ export default function App() {
     nonregContrib: t(
       `每年存进普通（非注册）账户多少（今天的钱，随通胀涨）。滑块到 $150K，手动输入最多 $1M。这里按投资收益不交税简化。`,
       `Yearly deposit into a non-registered account (today's dollars, rises with inflation). Slider goes to $150K; type up to $1M. Investment income here is treated as untaxed, to keep it simple.`,
+    ),
+    breakeven: t(
+      `退休后每个月最多花这么多（今天的钱，每年随通胀涨），到 ${lifeExpectancy} 岁时本金扣掉通胀后还和退休时一样多。\n` +
+        `花得比这个少，本金会继续增长；花得多，就会慢慢用掉本金。\n` +
+        `大约等于：退休时本金 × 真实回报（${annualReturn}% − ${inflation}% 通胀）÷ 12。\n` +
+        `已经算上从 RRSP 取钱要交的税，所以 RRSP 越多，这个数越低。`,
+      `The most you can spend each month in retirement (today's dollars, rising with inflation) and still have the same savings at ${lifeExpectancy}, after inflation, as when you retired.\n` +
+        `Spend less and your savings keep growing; spend more and you slowly use them up.\n` +
+        `Roughly: savings at retirement × real return (${annualReturn}% − ${inflation}% inflation) ÷ 12.\n` +
+        `Tax on RRSP withdrawals is included, so the more is in your RRSP, the lower this is.`,
     ),
     gap: t(
       `两种补法，选一种就够：\n· 今天一次性多存这么多，之后照常存，就能撑到 ${lifeExpectancy} 岁。\n· 或者到 ${retireAt} 岁那年，账户里要比现在的计划多这么多。\n越早补越少，因为钱有时间涨。`,
@@ -560,6 +572,37 @@ export default function App() {
                   </div>
                 </div>
                 <AccountSplit row={result.atRetire} />
+                {result.breakeven && (
+                  <div className={`be-box ${spendRetired <= result.breakeven.monthly ? 'ok' : 'over'}`}>
+                    <div className="be-head">
+                      <span>
+                        {t('保本的每月花费', 'Break-even monthly spending')}
+                        <Help text={tips.breakeven} />
+                      </span>
+                      <b>
+                        {money(result.breakeven.monthly)}
+                        <em>{t('/月（今天的钱）', "/mo (today's dollars)")}</em>
+                      </b>
+                    </div>
+                    <div className="be-sub">
+                      {t(
+                        `${result.retireAge} 岁那年是 ${money(grown(result.breakeven.monthly, result.retireAge))}/月，之后每年随通胀涨。`,
+                        `That's ${money(grown(result.breakeven.monthly, result.retireAge))}/mo at age ${result.retireAge}, rising with inflation after that.`,
+                      )}
+                    </div>
+                    <div className="be-compare">
+                      {spendRetired <= result.breakeven.monthly
+                        ? t(
+                            `你填的 ${money(spendRetired)} 比保本少 ${money(result.breakeven.monthly - spendRetired)}：本金扣掉通胀后还会继续增长。`,
+                            `Your ${money(spendRetired)} is ${money(result.breakeven.monthly - spendRetired)} below break-even, so your savings keep growing after inflation.`,
+                          )
+                        : t(
+                            `你填的 ${money(spendRetired)} 比保本多 ${money(spendRetired - result.breakeven.monthly)}：会慢慢花掉本金。`,
+                            `Your ${money(spendRetired)} is ${money(spendRetired - result.breakeven.monthly)} above break-even, so you'll slowly spend down your savings.`,
+                          )}
+                    </div>
+                  </div>
+                )}
                 {result.gap && (
                   <div className="gap-box">
                     <div className="gap-title">
