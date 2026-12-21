@@ -6,6 +6,7 @@ import Help from '../Help.jsx'
 import { errText, useLang } from '../i18n.jsx'
 import { fetchHistory, searchSymbols } from './api.js'
 import { FREQUENCIES, backtest, downsample, mergeSeries } from './sim.js'
+import { BiError } from '../bierror.js'
 import '../App.css'
 import './backtest.css'
 
@@ -243,7 +244,7 @@ function ChartTooltip({ active, payload, runs, fmt }) {
   )
 }
 
-function Results({ runs, params }) {
+function Results({ runs, params, common }) {
   const { t } = useLang()
   const main = runs[0]
   const r = main.result
@@ -359,11 +360,19 @@ function Results({ runs, params }) {
             </span>
           ))}
         </div>
-        {lateStarts.map((x) => (
-          <p key={x.key} className="hint warn">
-            {t(`${x.label} 的数据从 ${x.result.startDate} 才开始，就从那天算。`, `${x.label} data only starts on ${x.result.startDate}, so it starts from that day.`)}
-          </p>
-        ))}
+        {lateStarts.length > 0 &&
+          (single ? (
+            <p className="hint warn">
+              {t(`${main.label} 的数据从 ${r.startDate} 才开始，就从那天算。`, `${main.label} data only starts on ${r.startDate}, so it starts from that day.`)}
+            </p>
+          ) : (
+            <p className="hint warn">
+              {t(
+                `${common?.symbol} 从 ${common?.date} 才有数据，为了公平，所有股票都从这天开始比。`,
+                `${common?.symbol} data only starts on ${common?.date}, so all stocks are compared from that day.`,
+              )}
+            </p>
+          ))}
         <div className="chart">
           <ResponsiveContainer width="100%" height={360}>
             <ComposedChart data={chart} margin={{ top: 16, right: 16, left: 0, bottom: 0 }}>
@@ -502,14 +511,23 @@ export default function Backtest() {
   const currency = currencies.length > 1 ? t('各自的货币', 'each in its own currency') : main ? curOf(main) : 'USD'
   const params = { symbols: picked, initial, startDate, endDate, drip, contribution, frequency }
   const badRange = endDate < startDate
+  // 上市最晚的那只：开始日期早于它，就只能从它上市那天开始
+  const latest = picked.reduce((a, s) => (meta[s]?.inception && (!a || meta[s].inception > a.date) ? { symbol: s, date: meta[s].inception } : a), null)
+  const tooEarly = latest && startDate < latest.date ? latest : null
   const dirty = state.status === 'done' && JSON.stringify(params) !== JSON.stringify(lastParams)
 
   // 选中股票后先在后台取一次数据：显示公司名和货币，也让"计算"更快
   useEffect(() => {
     for (const s of picked) {
       if (meta[s]) continue
-      fetchHistory(s, startDate < yearsAgo(10) ? startDate : yearsAgo(10))
-        .then((d) => setMeta((m) => ({ ...m, [s]: { name: d.name, currency: d.currency, exchange: d.exchange } })))
+      const from = startDate < yearsAgo(10) ? startDate : yearsAgo(10)
+      fetchHistory(s, from)
+        .then((d) => {
+          // 数据比要的还晚开始，就是这只的上市日；否则只知道它比 from 早
+          const first = d.days[0]?.date
+          const inception = first && first > from ? first : null
+          setMeta((m) => ({ ...m, [s]: { name: d.name, currency: d.currency, exchange: d.exchange, inception } }))
+        })
         .catch(() => setMeta((m) => ({ ...m, [s]: { error: true } })))
     }
   }, [picked.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -538,20 +556,32 @@ export default function Backtest() {
     setState({ status: 'loading' })
     try {
       const from = p.startDate < yearsAgo(10) ? p.startDate : yearsAgo(10)
-      const runs = await Promise.all(
-        [...new Set(p.symbols)].map(async (s, idx) => {
-          const data = await fetchHistory(s, from).catch((e) => {
+      const syms = [...new Set(p.symbols)]
+      const datas = await Promise.all(
+        syms.map((s) =>
+          fetchHistory(s, from).catch((e) => {
             e.symbol = s
             throw e
-          })
-          const base = { startDate: p.startDate, endDate: p.endDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
-          const on = backtest(data, { ...base, drip: true })
-          const off = backtest(data, { ...base, drip: false })
-          return { key: `s${idx}`, label: s, data, result: p.drip ? on : off, drip: { on: on.finalValue, off: off.finalValue } }
-        }),
+          }),
+        ),
       )
+      // 比较时都从同一天开始：取每只在开始日期之后第一个交易日里最晚的那个（上市最晚的那只说了算）
+      let common = { date: p.startDate, symbol: null }
+      datas.forEach((d, i) => {
+        const first = d.days.find((x) => x.date >= p.startDate)?.date
+        if (first && first > common.date) common = { date: first, symbol: syms[i] }
+      })
+      if (p.endDate < common.date) {
+        throw new BiError(`${common.symbol} 从 ${common.date} 才有数据，结束日期要在这之后`, `${common.symbol} data only starts on ${common.date}, so the end date must be after it`)
+      }
+      const runs = datas.map((data, idx) => {
+        const base = { startDate: common.date, endDate: p.endDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
+        const on = backtest(data, { ...base, drip: true })
+        const off = backtest(data, { ...base, drip: false })
+        return { key: `s${idx}`, label: syms[idx], data, result: p.drip ? on : off, drip: { on: on.finalValue, off: off.finalValue } }
+      })
       setLastParams(p)
-      setState({ status: 'done', runs, params: p })
+      setState({ status: 'done', runs, params: p, common })
     } catch (e) {
       setState({ status: 'error', error: e })
     }
@@ -671,6 +701,16 @@ export default function Backtest() {
                 {t('到今天', 'Today')}
               </button>
             </div>
+            {tooEarly && (
+              <p className="hint warn">
+                {picked.length > 1
+                  ? t(`${tooEarly.symbol} 从 ${tooEarly.date} 才有数据，比较会从这天开始。`, `${tooEarly.symbol} data only starts on ${tooEarly.date}, so the comparison starts that day.`)
+                  : t(`${tooEarly.symbol} 从 ${tooEarly.date} 才有数据，会从这天开始。`, `${tooEarly.symbol} data only starts on ${tooEarly.date}, so it starts that day.`)}{' '}
+                <button className="link-btn" onClick={() => setStartDate(tooEarly.date)}>
+                  {t('改成这天', 'Use this date')}
+                </button>
+              </p>
+            )}
             {badRange && <p className="hint warn">{t('结束日期要在开始日期之后', 'The end date must be after the start date')}</p>}
           </Step>
 
@@ -735,7 +775,7 @@ export default function Backtest() {
           {state.status === 'done' && (
             <div className={dirty ? 'bt-dim' : ''}>
               {dirty && <p className="hint warn">{t('条件改了，点"重新计算"更新结果。', 'Inputs changed. Tap "Recalculate" to update.')}</p>}
-              <Results runs={state.runs} params={state.params} />
+              <Results runs={state.runs} params={state.params} common={state.common} />
             </div>
           )}
 
