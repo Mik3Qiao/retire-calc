@@ -278,7 +278,7 @@ function Results({ runs, params }) {
       {single ? (
         <section className="stats four">
           <div className="stat panel highlight">
-            <div className="stat-label">{t('到今天收盘值', "Value at today's close")}</div>
+            <div className="stat-label">{params.endDate && params.endDate < TODAY ? t('到结束那天收盘值', 'Value at the end-date close') : t('到今天收盘值', "Value at today's close")}</div>
             <div className="stat-big">{fmt.money(r.finalValue)}</div>
             <div className="stat-note">{t(`${r.endDate} 收盘`, `Close ${r.endDate}`)} · {main.data.currency}</div>
           </div>
@@ -465,6 +465,7 @@ function Results({ runs, params }) {
 
       <p className="muted small summary-line">
         {t(`${r.startDate} 投 ${fmt.short(params.initial)}`, `${fmt.short(params.initial)} invested on ${r.startDate}`)}
+        {params.endDate && params.endDate < TODAY && t(`，算到 ${r.endDate} 收盘`, `, valued at the ${r.endDate} close`)}
         {params.contribution > 0 &&
           params.frequency !== 'none' &&
           t(`，之后${freqLabel}加 ${fmt.short(params.contribution)}`, `, then ${fmt.short(params.contribution)} ${freqLabel}`)}
@@ -480,6 +481,7 @@ export default function Backtest() {
   const [flash, setFlash] = useState(null) // { symbol, kind: 'added' | 'dup' | 'full', n }：刚加的那只闪一下
   const [initial, setInitial] = useState(10000)
   const [startDate, setStartDate] = useState(yearsAgo(5))
+  const [endDate, setEndDate] = useState(TODAY) // 默认到今天，也就是最近一个交易日
   const [drip, setDrip] = useState(true)
   const [contribution, setContributionRaw] = useState(null) // 默认不加钱：金额空着
   const [frequency, setFrequency] = useState('none')
@@ -498,7 +500,8 @@ export default function Backtest() {
   const curOf = (s) => meta[s]?.currency || guessCurrency(s)
   const currencies = [...new Set(picked.map(curOf))]
   const currency = currencies.length > 1 ? t('各自的货币', 'each in its own currency') : main ? curOf(main) : 'USD'
-  const params = { symbols: picked, initial, startDate, drip, contribution, frequency }
+  const params = { symbols: picked, initial, startDate, endDate, drip, contribution, frequency }
+  const badRange = endDate < startDate
   const dirty = state.status === 'done' && JSON.stringify(params) !== JSON.stringify(lastParams)
 
   // 选中股票后先在后台取一次数据：显示公司名和货币，也让"计算"更快
@@ -541,7 +544,7 @@ export default function Backtest() {
             e.symbol = s
             throw e
           })
-          const base = { startDate: p.startDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
+          const base = { startDate: p.startDate, endDate: p.endDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
           const on = backtest(data, { ...base, drip: true })
           const off = backtest(data, { ...base, drip: false })
           return { key: `s${idx}`, label: s, data, result: p.drip ? on : off, drip: { on: on.finalValue, off: off.finalValue } }
@@ -653,6 +656,22 @@ export default function Backtest() {
                 </button>
               ))}
             </div>
+            <div className="opt-label end-label">
+              {t('算到哪天', 'End date')}{' '}
+              <Help text={t('只算到这天收盘为止。这天休市就用之前最后一个交易日。默认是今天。', 'Stops at the close on this day. If the market was closed, the last trading day before it is used. Defaults to today.')} />
+            </div>
+            <div className="field-box">
+              <input type="date" className="field-input" value={endDate} max={TODAY} min={startDate} onChange={(e) => e.target.value && setEndDate(e.target.value)} aria-label={t('结束日期', 'End date')} />
+              <span className="field-icon">
+                <CalendarIcon />
+              </span>
+            </div>
+            <div className="chips quick">
+              <button className={`chip ${endDate === TODAY ? 'on' : ''}`} onClick={() => setEndDate(TODAY)}>
+                {t('到今天', 'Today')}
+              </button>
+            </div>
+            {badRange && <p className="hint warn">{t('结束日期要在开始日期之后', 'The end date must be after the start date')}</p>}
           </Step>
 
           <Step optional title={t('可选', 'Optional')}>
@@ -685,7 +704,7 @@ export default function Backtest() {
             </div>
           </Step>
 
-          <button className="calc-btn" disabled={!picked.length || state.status === 'loading'} onClick={calculate}>
+          <button className="calc-btn" disabled={!picked.length || badRange || state.status === 'loading'} onClick={calculate}>
             {state.status === 'loading' ? t('正在计算…', 'Calculating…') : dirty ? t('重新计算', 'Recalculate') : t('计算', 'Calculate')}
           </button>
           {!picked.length && <p className="muted small center">{t('先选一只股票', 'Pick a stock first')}</p>}
