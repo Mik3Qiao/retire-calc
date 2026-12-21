@@ -302,6 +302,9 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   font-size: 14px;
   margin-bottom: 8px;
 }
+.opt-label.end-label {
+  margin-top: 16px;
+}
 .contrib {
   display: grid;
   grid-template-columns: 1fr 1.2fr;

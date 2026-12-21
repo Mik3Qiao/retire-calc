@@ -101,10 +101,16 @@ export function contributionDates(startDate, endDate, frequency) {
   return out
 }
 
-export function backtest(data, { startDate, initial, contribution = 0, frequency = 'none', drip }) {
-  const { days, dividends } = data
+export function backtest(data, { startDate, endDate, initial, contribution = 0, frequency = 'none', drip }) {
+  const { dividends } = data
+  // 有结束日期就只用到那天（含）为止的数据；没有就到最近一个交易日
+  const days = endDate ? data.days.filter((d) => d.date <= endDate) : data.days
   const start = days.findIndex((d) => d.date >= startDate)
-  if (start < 0) throw new BiError('这个日期之后没有交易数据', 'No trading data after this date')
+  if (start < 0) {
+    throw endDate && data.days.some((d) => d.date >= startDate)
+      ? new BiError('开始和结束之间没有交易日', 'No trading days between the start and end dates')
+      : new BiError('这个日期之后没有交易数据', 'No trading data after this date')
+  }
 
   let shares = 0
   let cash = 0 // 不再投资时攒下的股息
@@ -149,8 +155,9 @@ export function backtest(data, { startDate, initial, contribution = 0, frequency
 
   // 一股的总回报（股息全部再投资），和 Yahoo 的 adjclose 算法一样
   let units = 1
+  const lastDate = days[days.length - 1].date
   for (const d of dividends) {
-    if (d.date <= days[start].date) continue
+    if (d.date <= days[start].date || d.date > lastDate) continue
     const day = days.find((x) => x.date >= d.date)
     if (day) units += (units * d.amount) / day.close
   }
