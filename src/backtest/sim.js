@@ -141,8 +141,7 @@ export function backtest(data, { startDate, endDate, initial, contribution = 0, 
       next++
       contributions++
     }
-    if (i > start && due > 0) buy(due, i)
-    // 除息日（或之后第一个交易日）拿股息
+    // 除息日（或之后第一个交易日）拿股息：只算这天之前就有的股，所以先发股息再买
     while (divIdx < dividends.length && dividends[divIdx].date <= date) {
       const got = shares * dividends[divIdx].amount
       divTotal += got
@@ -150,6 +149,7 @@ export function backtest(data, { startDate, endDate, initial, contribution = 0, 
       else cash += got
       divIdx++
     }
+    if (i > start && due > 0) buy(due, i)
     series.push({ date, value: shares * close + cash, invested, price: close })
   }
 
@@ -185,6 +185,115 @@ export function backtest(data, { startDate, endDate, initial, contribution = 0, 
     startPrice: days[start].close,
     unitTotalReturn: (units * last.price) / days[start].close - 1,
     priceCagr: years > 0 ? Math.pow(1 + priceChange, 1 / years) - 1 : 0,
+    maxDrawdown: maxDrawdown(series),
+    series,
+  }
+}
+
+// 最大回撤：从最高点最多跌了多少。中途加的钱不算涨，所以按"每一份"的净值算
+export function maxDrawdown(series) {
+  let nav = 1
+  let peak = 1
+  let worst = 0
+  for (let i = 1; i < series.length; i++) {
+    const prev = series[i - 1].value
+    const added = series[i].invested - series[i - 1].invested
+    if (prev > 0) nav *= (series[i].value - added) / prev
+    if (nav > peak) peak = nav
+    worst = Math.min(worst, nav / peak - 1)
+  }
+  return worst
+}
+
+// LRS（杠杆轮动）：收盘价在 ma 日均线之上就拿 leverage 倍杠杆，之下拿现金（不算利息）。
+// 今天收盘出信号，明天收盘才换，不偷看未来。
+// 杠杆是算出来的：每天的涨跌（含股息）× 倍数，再减每年 fee 的费用；没算借钱利息。
+export function lrs(data, { startDate, endDate, initial, contribution = 0, frequency = 'none', leverage = 2, ma = 200, fee = leverage > 1 ? 0.01 : 0 }) {
+  const days = endDate ? data.days.filter((d) => d.date <= endDate) : data.days
+  const start = days.findIndex((d) => d.date >= startDate)
+  if (start < 0) throw new BiError('开始和结束之间没有交易日', 'No trading days between the start and end dates')
+
+  // 均线：前 ma 个交易日收盘价的平均
+  const avg = new Array(days.length).fill(null)
+  let sum = 0
+  for (let i = 0; i < days.length; i++) {
+    sum += days[i].close
+    if (i >= ma) sum -= days[i - ma].close
+    if (i >= ma - 1) avg[i] = sum / ma
+  }
+  const above = (i) => i >= 0 && avg[i] != null && days[i].close > avg[i]
+
+  // 每个交易日拿到的股息（除息日休市就算到下一个交易日）
+  const div = new Array(days.length).fill(0)
+  let k = start + 1
+  for (const d of data.dividends) {
+    if (d.date <= days[start].date) continue
+    while (k < days.length && days[k].date < d.date) k++
+    if (k >= days.length) break
+    div[k] += d.amount
+  }
+
+  const schedule = contributionDates(days[start].date, days[days.length - 1].date, contribution > 0 ? frequency : 'none')
+  const dayFee = fee / 252
+  let value = initial
+  let invested = initial
+  let contributions = 0
+  let next = 0
+  let switches = 0
+  let daysIn = 0
+  const flows = initial > 0 ? [{ t: ms(days[start].date), amount: -initial }] : []
+  // 开始那天收盘买，用的是前一天的信号
+  let inMarket = above(start - 1)
+  let signal = above(start)
+  const series = [{ date: days[start].date, value, invested, price: days[start].close, inMarket }]
+
+  for (let i = start + 1; i < days.length; i++) {
+    const { date, close } = days[i]
+    const r = (close + div[i]) / days[i - 1].close - 1
+    if (inMarket) {
+      value = Math.max(0, value * (1 + leverage * r - dayFee))
+      daysIn++
+    }
+    let due = 0
+    while (next < schedule.length && schedule[next] <= date) {
+      due += contribution
+      next++
+      contributions++
+    }
+    if (due > 0) {
+      value += due
+      invested += due
+      flows.push({ t: ms(date), amount: -due })
+    }
+    // 按昨天的信号在今天收盘换
+    if (signal !== inMarket) {
+      inMarket = signal
+      switches++
+    }
+    signal = above(i)
+    series.push({ date, value, invested, price: close, inMarket })
+  }
+
+  const last = series[series.length - 1]
+  const years = (ms(last.date) - ms(days[start].date)) / (365.25 * DAY)
+  return {
+    leverage,
+    ma,
+    startDate: days[start].date,
+    endDate: last.date,
+    years,
+    finalValue: last.value,
+    invested,
+    contributions,
+    profit: last.value - invested,
+    totalReturn: invested > 0 ? last.value / invested - 1 : 0,
+    irr: xirr([...flows, { t: ms(last.date), amount: last.value }]),
+    maxDrawdown: maxDrawdown(series),
+    switches,
+    timeIn: series.length > 1 ? daysIn / (series.length - 1) : 0,
+    // 数据不够 ma 天时，有均线之前一直拿现金
+    warmup: avg[start - 1] == null,
+    maFrom: days[ma - 1]?.date ?? null,
     series,
   }
 }

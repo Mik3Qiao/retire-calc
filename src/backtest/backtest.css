@@ -490,6 +490,29 @@ input[type='date'].field-input::-webkit-calendar-picker-indicator {
   width: 18px;
   border-top: 2px dashed var(--muted);
 }
+/* LRS 线的图例：和线一样的颜色，虚线 */
+.dash-dot {
+  display: inline-block;
+  width: 18px;
+  border-top: 2.5px dashed;
+}
+
+/* LRS */
+.opt-row.lrs-opt {
+  margin: 16px 0 10px;
+}
+.chips.lrs-lev {
+  align-items: center;
+}
+.lrs-panel h2 {
+  margin-bottom: 4px;
+}
+.lrs-panel .table-wrap {
+  max-height: none;
+}
+.lrs-row td {
+  font-weight: 600;
+}
 
 /* 比较结果卡片 */
 .compare-grid {

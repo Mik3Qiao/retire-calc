@@ -5,7 +5,7 @@ import Nav from '../Nav.jsx'
 import Help from '../Help.jsx'
 import { errText, useLang } from '../i18n.jsx'
 import { fetchHistory, searchSymbols } from './api.js'
-import { FREQUENCIES, backtest, downsample, mergeSeries } from './sim.js'
+import { FREQUENCIES, backtest, downsample, lrs, mergeSeries } from './sim.js'
 import { BiError } from '../bierror.js'
 import '../App.css'
 import './backtest.css'
@@ -31,6 +31,14 @@ const yearsAgo = (n) => {
   return localIso(d)
 }
 const TODAY = localIso(new Date())
+// 至少取 10 年；再往前多取 400 天，用来算 LRS 的 200 日均线
+const historyFrom = (startDate) => {
+  const from = startDate < yearsAgo(10) ? startDate : yearsAgo(10)
+  const d = new Date(`${from}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - 400)
+  return { from, fetchFrom: d.toISOString().slice(0, 10) }
+}
+const LEVERAGES = [1, 2, 3]
 // 加元交易所的代码后缀；搜索结果没有货币，先按后缀猜，取到数据后以数据为准
 const guessCurrency = (sym) => (/\.(TO|V|NE|CN)$/i.test(sym) ? 'CAD' : 'USD')
 
@@ -212,7 +220,7 @@ function Step({ n, title, children, optional }) {
   )
 }
 
-function ChartTooltip({ active, payload, runs, fmt }) {
+function ChartTooltip({ active, payload, runs, lrsRuns = [], fmt }) {
   const { t } = useLang()
   if (!active || !payload?.length) return null
   const row = payload[0].payload
@@ -232,6 +240,17 @@ function ChartTooltip({ active, payload, runs, fmt }) {
           </div>
         ),
       )}
+      {lrsRuns.map((x) =>
+        row[x.key] == null ? null : (
+          <div className="tip-row" key={x.key}>
+            <i className="dash-dot" style={{ borderColor: x.color }} /> {x.label}
+            <b>
+              {fmt.money(row[x.key])}
+              {row.invested > 0 && <span className={`tip-pct ${row[x.key] >= row.invested ? 'good-t' : 'bad-t'}`}> {pct(row[x.key] / row.invested - 1)}</span>}
+            </b>
+          </div>
+        ),
+      )}
       <div className="tip-row">
         <i className="dot" style={{ background: 'var(--muted)' }} /> {t('投入', 'Invested')} <b>{fmt.money(row.invested ?? 0)}</b>
       </div>
@@ -244,6 +263,79 @@ function ChartTooltip({ active, payload, runs, fmt }) {
   )
 }
 
+// 买入持有 vs LRS：每只股票两行
+function LrsTable({ runs }) {
+  const { t } = useLang()
+  const lev = runs[0].lrs.leverage
+  return (
+    <section className="panel lrs-panel">
+      <h2>
+        {t(`买入持有 vs LRS ${lev}x`, `Buy & hold vs LRS ${lev}x`)}{' '}
+        <Help
+          text={t(
+            `LRS：收盘价在 200 日均线之上就拿 ${lev} 倍杠杆，之下拿现金。今天收盘出信号，明天收盘才换。`,
+            `LRS: above the 200-day average, hold ${lev}x leverage; below it, hold cash. The signal is set at today's close and the trade happens at tomorrow's close.`,
+          )}
+        />
+      </h2>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{t('策略', 'Strategy')}</th>
+              <th>{t('最后值', 'Final value')}</th>
+              <th>{t('年化', 'Annual')}</th>
+              <th>
+                {t('最大回撤', 'Max drawdown')} <Help text={t('从最高点最多跌了多少。中途加的钱不算涨。', 'The biggest drop from a peak. Money you added is not counted as a gain.')} />
+              </th>
+              <th>{t('换了几次', 'Switches')}</th>
+              <th>{t('在场内', 'Time in market')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.flatMap((x) => {
+              const f = makeFmt(x.data.currency)
+              const name = runs.length > 1 ? `${x.label} ` : ''
+              return [
+                <tr key={`${x.key}h`}>
+                  <td>{name + t('买入持有', 'Buy & hold')}</td>
+                  <td>{f.money(x.result.finalValue)}</td>
+                  <td className={x.result.irr >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.irr)}</td>
+                  <td className="bad-t">{pct(x.result.maxDrawdown)}</td>
+                  <td>—</td>
+                  <td>100%</td>
+                </tr>,
+                <tr key={`${x.key}l`} className="lrs-row">
+                  <td>{`${name}LRS ${x.lrs.leverage}x`}</td>
+                  <td>{f.money(x.lrs.finalValue)}</td>
+                  <td className={x.lrs.irr >= 0 ? 'good-t' : 'bad-t'}>{pct(x.lrs.irr)}</td>
+                  <td className="bad-t">{pct(x.lrs.maxDrawdown)}</td>
+                  <td>{x.lrs.switches}</td>
+                  <td>{Math.round(x.lrs.timeIn * 100)}%</td>
+                </tr>,
+              ]
+            })}
+          </tbody>
+        </table>
+      </div>
+      {runs
+        .filter((x) => x.lrs.warmup)
+        .map((x) => (
+          <p key={x.key} className="hint warn">
+            {x.lrs.maFrom
+              ? t(`${x.label} 到 ${x.lrs.maFrom} 才有 200 日均线，之前 LRS 拿现金。`, `${x.label} has no 200-day average until ${x.lrs.maFrom}, so LRS holds cash before that.`)
+              : t(`${x.label} 的数据不到 200 天，没有均线，LRS 一直拿现金。`, `${x.label} has less than 200 days of data, so LRS holds cash the whole time.`)}
+          </p>
+        ))}
+      <p className="muted small">
+        {lev > 1
+          ? t(`杠杆是算出来的：每天涨跌 × ${lev}，每年再减 1% 费用。没算借钱利息、税和交易费，现金没算利息。`, `Leverage is simulated: each day's move × ${lev}, minus 1% a year in fees. Borrowing cost, taxes, trading fees and interest on cash are not included.`)
+          : t('1x 就是只按均线进出，不加杠杆。没算税和交易费，现金没算利息。', '1x just moves in and out on the average, with no leverage. Taxes, trading fees and interest on cash are not included.')}
+      </p>
+    </section>
+  )
+}
+
 function Results({ runs, params, common }) {
   const { t } = useLang()
   const main = runs[0]
@@ -251,7 +343,12 @@ function Results({ runs, params, common }) {
   const fmt = makeFmt(main.data.currency)
   const single = runs.length === 1
   const mixedCurrency = new Set(runs.map((x) => x.data.currency)).size > 1
-  const chart = useMemo(() => downsample(mergeSeries(runs)), [runs])
+  // LRS 的线：和对应股票同一个颜色，用虚线；只有一只时换个颜色，好和面积图分开
+  const lrsRuns = useMemo(
+    () => (params.lrs ? runs.map((x, i) => ({ key: `${x.key}l`, label: `${single ? '' : `${x.label} `}LRS ${x.lrs.leverage}x`, result: x.lrs, color: single ? LINE_COLORS[1] : LINE_COLORS[i] })) : []),
+    [runs, params.lrs, single],
+  )
+  const chart = useMemo(() => downsample(mergeSeries([...runs, ...lrsRuns])), [runs, lrsRuns])
   // 横轴刻度：长于 2 年每年一个（那年第一个点），短的每 3 个月一个，避免重复的年份
   const ticks = useMemo(() => {
     const long = r.years > 2
@@ -395,7 +492,7 @@ function Results({ runs, params, common }) {
                 tickFormatter={(d) => (r.years > 2 ? d.slice(0, 4) : d.slice(0, 7))}
               />
               <YAxis tickFormatter={fmt.short} stroke="var(--muted)" tickLine={false} axisLine={false} fontSize={12} width={64} />
-              <Tooltip content={<ChartTooltip runs={runs} fmt={fmt} />} />
+              <Tooltip content={<ChartTooltip runs={runs} lrsRuns={lrsRuns} fmt={fmt} />} />
               {single ? (
                 <Area type="monotone" dataKey={main.key} stroke="var(--accent)" strokeWidth={2.2} fill="url(#gVal)" isAnimationActive={false} />
               ) : (
@@ -403,6 +500,9 @@ function Results({ runs, params, common }) {
                   <Line key={x.key} type="monotone" dataKey={x.key} stroke={LINE_COLORS[i]} strokeWidth={2.2} dot={false} isAnimationActive={false} />
                 ))
               )}
+              {lrsRuns.map((x) => (
+                <Line key={x.key} type="monotone" dataKey={x.key} stroke={x.color} strokeWidth={2} strokeDasharray="8 4" dot={false} isAnimationActive={false} />
+              ))}
               <Line type="stepAfter" dataKey="invested" stroke="var(--muted)" strokeWidth={1.6} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
             </ComposedChart>
           </ResponsiveContainer>
@@ -414,11 +514,19 @@ function Results({ runs, params, common }) {
               <span className={x.result.totalReturn >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.totalReturn)}</span>
             </span>
           ))}
+          {lrsRuns.map((x) => (
+            <span key={x.key}>
+              <i className="dash-dot" style={{ borderColor: x.color }} /> {x.label}
+              <span className={x.result.totalReturn >= 0 ? 'good-t' : 'bad-t'}>{pct(x.result.totalReturn)}</span>
+            </span>
+          ))}
           <span>
             <i className="dash" /> {t('投入的钱', 'Money invested')}
           </span>
         </div>
       </section>
+
+      {params.lrs && <LrsTable runs={runs} />}
 
       {single && (
         <section className="bt-facts">
@@ -492,6 +600,8 @@ export default function Backtest() {
   const [startDate, setStartDate] = useState(yearsAgo(5))
   const [endDate, setEndDate] = useState(TODAY) // 默认到今天，也就是最近一个交易日
   const [drip, setDrip] = useState(true)
+  const [lrsOn, setLrsOn] = useState(false)
+  const [leverage, setLeverage] = useState(2)
   const [contribution, setContributionRaw] = useState(null) // 默认不加钱：金额空着
   const [frequency, setFrequency] = useState('none')
   // 填了金额但还选着"不加钱"，就自动改成每月；清空金额就改回"不加钱"
@@ -509,7 +619,7 @@ export default function Backtest() {
   const curOf = (s) => meta[s]?.currency || guessCurrency(s)
   const currencies = [...new Set(picked.map(curOf))]
   const currency = currencies.length > 1 ? t('各自的货币', 'each in its own currency') : main ? curOf(main) : 'USD'
-  const params = { symbols: picked, initial, startDate, endDate, drip, contribution, frequency }
+  const params = { symbols: picked, initial, startDate, endDate, drip, contribution, frequency, lrs: lrsOn, leverage }
   const badRange = endDate < startDate
   // 上市最晚的那只：开始日期早于它，就只能从它上市那天开始
   const latest = picked.reduce((a, s) => (meta[s]?.inception && (!a || meta[s].inception > a.date) ? { symbol: s, date: meta[s].inception } : a), null)
@@ -520,8 +630,8 @@ export default function Backtest() {
   useEffect(() => {
     for (const s of picked) {
       if (meta[s]) continue
-      const from = startDate < yearsAgo(10) ? startDate : yearsAgo(10)
-      fetchHistory(s, from)
+      const { from, fetchFrom } = historyFrom(startDate)
+      fetchHistory(s, fetchFrom)
         .then((d) => {
           // 数据比要的还晚开始，就是这只的上市日；否则只知道它比 from 早
           const first = d.days[0]?.date
@@ -555,11 +665,11 @@ export default function Backtest() {
     const p = { ...params }
     setState({ status: 'loading' })
     try {
-      const from = p.startDate < yearsAgo(10) ? p.startDate : yearsAgo(10)
+      const { fetchFrom } = historyFrom(p.startDate)
       const syms = [...new Set(p.symbols)]
       const datas = await Promise.all(
         syms.map((s) =>
-          fetchHistory(s, from).catch((e) => {
+          fetchHistory(s, fetchFrom).catch((e) => {
             e.symbol = s
             throw e
           }),
@@ -578,7 +688,8 @@ export default function Backtest() {
         const base = { startDate: common.date, endDate: p.endDate, initial: p.initial, contribution: p.contribution ?? 0, frequency: p.frequency }
         const on = backtest(data, { ...base, drip: true })
         const off = backtest(data, { ...base, drip: false })
-        return { key: `s${idx}`, label: syms[idx], data, result: p.drip ? on : off, drip: { on: on.finalValue, off: off.finalValue } }
+        const lrsResult = p.lrs ? lrs(data, { ...base, leverage: p.leverage }) : null
+        return { key: `s${idx}`, label: syms[idx], data, result: p.drip ? on : off, drip: { on: on.finalValue, off: off.finalValue }, lrs: lrsResult }
       })
       setLastParams(p)
       setState({ status: 'done', runs, params: p, common })
@@ -742,6 +853,31 @@ export default function Backtest() {
                 ))}
               </select>
             </div>
+            <div className="opt-row lrs-opt">
+              <span>
+                {t('加上 LRS 策略', 'Add LRS strategy')}{' '}
+                <Help
+                  text={t(
+                    '杠杆轮动：收盘价在 200 日均线之上就拿杠杆，之下拿现金。会和买入持有放在一起比。',
+                    'Leverage rotation: above the 200-day average, hold leverage; below it, hold cash. Shown next to buy & hold.',
+                  )}
+                />
+              </span>
+              <button className={`switch ${lrsOn ? 'on' : ''}`} role="switch" aria-checked={lrsOn} aria-label={t('加上 LRS 策略', 'Add LRS strategy')} onClick={() => setLrsOn((v) => !v)}>
+                <span className="knob" />
+                <span className="switch-label">{lrsOn ? t('开', 'On') : t('关', 'Off')}</span>
+              </button>
+            </div>
+            {lrsOn && (
+              <div className="chips lrs-lev" role="group" aria-label={t('杠杆倍数', 'Leverage')}>
+                <span className="muted small">{t('杠杆', 'Leverage')}</span>
+                {LEVERAGES.map((n) => (
+                  <button key={n} className={`chip ${leverage === n ? 'on' : ''}`} onClick={() => setLeverage(n)}>
+                    {n}x
+                  </button>
+                ))}
+              </div>
+            )}
           </Step>
 
           <button className="calc-btn" disabled={!picked.length || badRange || state.status === 'loading'} onClick={calculate}>
@@ -791,6 +927,12 @@ export default function Backtest() {
                 )}
               </li>
               <li>{t('股息在除息日按当天收盘价买回（开再投资时）。没算股息的预扣税。', 'With reinvesting on, dividends buy more at the close on the ex-dividend date. Withholding tax on dividends is not included.')}</li>
+              <li>
+                {t(
+                  'LRS 用这只股票自己的收盘价和 200 日均线。杠杆是按每天涨跌乘倍数算的，不是真的杠杆 ETF。',
+                  "LRS uses the stock's own close and 200-day average. Leverage is simulated from daily moves, not a real leveraged ETF.",
+                )}
+              </li>
               <li>{t('没算交易费、税和换汇。金额用这只股票自己的货币。', "Trading fees, taxes and currency conversion are not included. Amounts are in the stock's own currency.")}</li>
             </ul>
           </section>
